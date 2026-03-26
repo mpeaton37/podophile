@@ -6,8 +6,8 @@ class AudioIO:
 
     def read(self):
         self.frame_count += 1
-        # Dummy audio: sawtooth ramp wave
-        audio = [(i - self.block_size // 2) / (self.block_size // 2) * 0.3 for i in range(self.block_size)]
+        # Dummy audio: zeros
+        audio = [0.0] * self.block_size
         return {
             'audio': audio,
             'frame_id': self.frame_count,
