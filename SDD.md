@@ -1,23 +1,24 @@
-# Podophile - Software Design Document 
+# Podophile - Software Design Document
 
 **Project Name:** Podophile  
-**Version:** 1.0 (Prototype)  
+**Version:** 1.1 (Prototype – Revised)  
 **Date:** March 2026  
-**Author:**  mpeaton   
-**Status:** Working Draft   
+**Author:** mpeaton  
+**Status:** Working Draft  
 
 ---
+
 # 1. Introduction
 
 ## 1.1 Purpose
 
-Podophile is a real-time AI-powered live performance tool for guitarists. It listens to you playing a recognizable melody or hook from a datastore audio clips, automatically detects it, and instantly triggers or generates an appropriate backing track (drums, bass, keys, etc.).
+Podophile is a real-time AI-powered live performance tool for guitarists. It listens to you playing a recognizable melody or hook from a datastore of audio clips, automatically detects it, and instantly triggers or generates an appropriate backing track (drums, bass, keys, etc.).
 
 This enables free improvisation with minimal interaction — ideally a single foot pedal.
 
 The system is designed to feel like a responsive musical collaborator rather than a strict classifier, prioritizing musical continuity, responsiveness, and playability.
 
-#### Podofile := a pedal that loves your feet, and your audiences feet... 
+#### Podophile := a pedal that loves your feet, and your audience's feet...
 
 ## 1.2 Scope (Refined Guidance)
 
@@ -64,19 +65,23 @@ The system is intended to support a broad range of recognizable hooks, but devel
 
 # 2. System Overview
 
-Podophile operates as a real-time adaptive audio system:
+Podophile operates as a real-time adaptive audio system with three main phases:
 
 1. Continuous listening and feature extraction  
-2. Joint recognition + tracking of musical intent  
+2. Recognition and temporal estimation of musical intent  
 3. State-driven accompaniment generation  
 
 ## Key Principle
 
-Recognition and temporal tracking are treated as a **unified estimation problem**, enabling:
+Recognition and Estimation are implemented as **distinct but closely coupled stages**.
 
-- Track-before-detect strategies
-- Continuous confidence accumulation
-- More stable behavior under noisy/distorted input
+- **Recognition** identifies candidate hooks, motifs, or song fragments from the feature stream.
+- **Estimation** maintains temporally continuous hypotheses about musical position, tempo, key, section, and tracking confidence.
+- Estimation consumes both:
+  - **pass-through features** from the Feature Extraction stage, and
+  - **candidate identities / confidences** produced by Recognition.
+
+Estimation must remain functional and stable even when Recognition confidence is low or absent.
 
 ## High-Level Flow
 
@@ -84,18 +89,22 @@ Recognition and temporal tracking are treated as a **unified estimation problem*
 flowchart LR
     Guitar[Guitar Audio In]
     --> AudioIO[Audio I/O]
-    --> Features[Feature Extractor]
-    --> Estimation[Estimation Module<br/>Recognition + Tracking] 
-    Estimation[Estimation Module<br/>Recognition + Tracking] --> Transcriber[Melody Transcriber]
-    Features[Feature Extractor] --> Matcher[Hook Matcher]
-    Transcriber[Melody Transcriber] --> Backing[Backing Generator / Loader]
-    Estimation[Estimation Module<br/>Recognition + Tracking] --> Backing[Backing Generator / Loader]
-    Backing[Backing Generator / Loader] --> Mixer[Mixer]
-    Matcher[Hook Matcher]
-    Matcher[Hook Matcher] --> Backing[Backing Generator / Loader]
-    State[State Machine + Foot Pedal] --> Mixer[Mixer]
-    --> Output[Audio Out]
+    --> Features[Feature Extraction]
+
+    Features --> Recognition[Recognition]
+    Features --> Estimation[Estimation]
+
+    Recognition --> Estimation
+    Recognition --> StateMachine[State Machine + Foot Pedal]
+    Estimation --> StateMachine
+
+    StateMachine --> Backing[Backing Generator / Loader]
+    Backing --> Mixer[Mixer]
+    AudioIO --> Mixer
+    Mixer --> Output[Audio Out]
 ```
+
+The system runs as a continuous low-latency pipeline. Recognition may provide candidate identities and confidence values, while Estimation maintains continuity and stability even when recognition confidence is weak or temporarily absent.
 
 ---
 
@@ -110,19 +119,43 @@ flowchart LR
 
 ## 3.2 Updated Processing Model
 
-The system combines recognition and tracking into a single estimation stage:
+The processing model separates candidate identification from temporal continuity:
 
 ```text
-Audio → Features → Estimation (Recognition + Tracking) → State Machine → Backing → Mix
+Audio → Features → Recognition
+                 → Estimation
+Recognition → Estimation
+Recognition → State Machine
+Estimation  → State Machine
+State Machine → Backing → Mix
 ```
 
-The estimation module:
+### Recognition Module
+The Recognition module is responsible for:
+- candidate hook identification
+- candidate ranking
+- match confidence generation
+- broad search over known material
 
-- Maintains temporal continuity
-- Produces confidence-weighted hypotheses
-- Outputs both identity (**what**) and position (**where**)
+### Estimation Module
+The Estimation module is responsible for:
+- temporal continuity
+- position / phase tracking
+- tempo and key estimation
+- confidence smoothing and stability assessment
+- recovery from partial or degraded evidence
+
+### Coupling Strategy
+Recognition and Estimation are intentionally separated for the initial design, but they are expected to be coupled:
+
+- Recognition informs Estimation with candidate identities and scores.
+- Estimation informs downstream control with stable temporal hypotheses.
+- Future revisions may allow Estimation to influence Recognition using priors, context, or recent tracking state.
+
+This design allows the system to begin with modular components while preserving a path toward tighter integration later.
 
 ## 3.3 High-Level Components
+
 ```mermaid
 flowchart TD
     subgraph Input["Input"]
@@ -133,8 +166,8 @@ flowchart TD
     subgraph Processing["Processing Pipeline"]
         AudioIO[Audio I/O]
         Features[Feature Extraction]
-        Recognition[Melody Recognition]
-        Estimation["Unified Estimation & Tracking"]
+        Recognition[Recognition]
+        Estimation[Estimation]
         StateMachine[State Machine]
         BackingEngine[Backing Engine]
     end
@@ -147,24 +180,39 @@ flowchart TD
     Guitar --> AudioIO
     AudioIO --> Features
     Features --> Recognition
+    Features --> Estimation
     Recognition --> Estimation
+    Recognition --> StateMachine
     Estimation --> StateMachine
     Pedal --> StateMachine
     StateMachine --> BackingEngine
     BackingEngine --> Mixer
     AudioIO --> Mixer
     Mixer --> Out
- ```
+```
 
 ## 3.4 Core Components
 
 1. **Audio Interface Layer**  
+   Low-latency capture and playback of guitar and backing audio.
+
 2. **Feature Extraction Module**  
-3. **Estimation Module** (Recognition + Tracking unified) 
-4. **Melody Recognition**  
+   Computes pitch, pitch confidence, onset cues, chroma / CQT, beat features, and related descriptors.
+
+3. **Recognition Module**  
+   Identifies candidate hooks or musical phrases from the extracted feature stream and produces candidate identities with associated confidence scores.
+
+4. **Estimation Module**  
+   Consumes both pass-through features and recognition outputs to maintain temporally continuous hypotheses about position, tempo, key, section, and tracking stability.
+
 5. **State Machine & Control**  
+   Converts recognition and estimation outputs into stable system behavior and user-facing control logic.
+
 6. **Backing Engine**  
+   Selects, synchronizes, and renders backing material.
+
 7. **Mixer & Output**  
+   Combines live guitar and backing audio into the final output stream.
 
 ---
 
@@ -266,17 +314,19 @@ flowchart TD
 
 ## 4.5 Confidence-Driven Behavior
 
-All transitions are governed by continuous confidence signals:
+State transitions are governed by continuous confidence signals derived from both Recognition and Estimation:
 
-- Match confidence
-- Temporal alignment confidence
-- Feature reliability
+- recognition match confidence
+- temporal alignment confidence
+- feature reliability
+- tracking stability
 
 Recommended techniques:
 
-- Hysteresis thresholds
-- Multi-frame confirmation
-- Confidence decay over time
+- hysteresis thresholds
+- multi-frame confirmation
+- confidence decay over time
+- recovery logic driven by estimation stability rather than identity confidence alone
 
 ---
 
@@ -298,7 +348,8 @@ Recommended techniques:
 
 - **Hook database:** JSON + FAISS
 - **Config:** thresholds, mappings, model paths
-- **Estimator config:** parameters for unified tracking/recognition
+- **Recognition config:** hook database paths, matching thresholds, candidate limits
+- **Estimation config:** parameters for tracking, temporal continuity, confidence decay, and state estimation
 - **Library integration:** `stateest.so` path and runtime parameters
 
 ## Project Structure
@@ -316,7 +367,8 @@ flowchart TD
     subgraph src["src/ - Source Code"]
         audio[audio_io.py]
         features[features.py]
-        estimator[estimator.py]
+        recognition[recognition.py]
+        estimation[estimation.py]
         state[state_machine.py]
         backing[backing.py]
         main[main.py]
@@ -359,25 +411,32 @@ flowchart TD
 The system should propagate confidence alongside data:
 
 - Feature confidence
+- Recognition confidence
 - Estimation confidence
 - Tracking stability
 
 ---
 
 # 9. Implementation Roadmap
-Phase 0: Basic audio I/O + feature extraction + simple generation 
+
+Phase 0: Basic audio I/O + feature extraction + simple generation  
 Phase 1: Melody matching + foot pedal + simple backing triggers  
-Phase 2: Integrate stateest.so (feature tracking) 
-Phase 3: Full tempo/key sync and optimization + adaptive generation 
+Phase 2: Integrate `stateest.so` and improve feature tracking  
+Phase 3: Full tempo/key sync and optimization + adaptive generation  
 
+---
 
-# 10. Risks and Mitigations (Updated)
+# 10. Risks and Mitigations
 
 | Risk | Mitigation |
 |------|------------|
 | False positives | Multi-frame confirmation + hysteresis |
 | Latency | Profiling + model optimization |
-| Tracking instability | Unified estimation + recovery state |
+| Tracking instability | Separate estimation + recovery state |
 | Over-generalization | Start with curated hook set |
 
 ---
+
+# 11. Final Note
+
+Recognition and Estimation may execute as separate modules internally even when later revisions choose to share state, priors, or model components.
