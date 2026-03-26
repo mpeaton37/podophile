@@ -1,124 +1,311 @@
-# Podophile - Software Design Document
+# Podophile - Software Design Document 
 
-Project Name: Podophile
-Version: 1.0 (Prototype)
-Date: March 2026
-Author: Grok (primary technical author) with mpeaton (idea originator and domain expert)
-Status: Draft – Ready for Implementation
+**Project Name:** Podophile  
+**Version:** 1.0 (Prototype)  
+**Date:** March 2026  
+**Author:**  mpeaton   
+**Status:** Working Draft   
 
-1. Introduction
+---
+# 1. Introduction
 
-1.1 Purpose
-Podophile is a real-time AI-powered live performance tool for guitarists. It listens to you playing a recognizable melody or hook from popular songs/covers, automatically detects it, and instantly triggers or generates an appropriate backing track (drums, bass, keys, etc.). This lets you improvise freely on top with minimal input — ideally just a single foot pedal.
+## 1.1 Purpose
 
-The name Podophile is tongue-in-cheek: guitarists already love pedals, and it playfully nods to “pedal + audiophile” for a foot-controlled smart AI pedal that becomes your on-stage backing band.
+Podophile is a real-time AI-powered live performance tool for guitarists. It listens to you playing a recognizable melody or hook from a datastore audio clips, automatically detects it, and instantly triggers or generates an appropriate backing track (drums, bass, keys, etc.).
 
-The goal is a low-latency, portable, distortion-tolerant system that feels like having an intelligent band with you on stage or in the practice room.
+This enables free improvisation with minimal interaction — ideally a single foot pedal.
 
-1.2 Scope
+The system is designed to feel like a responsive musical collaborator rather than a strict classifier, prioritizing musical continuity, responsiveness, and playability.
 
-In Scope:
-- Real-time audio input from electric guitar (including distorted tones)
-- Melody/hook recognition from a pre-defined library of popular songs
-- Automatic triggering/generation of synchronized backing tracks
-- Tempo and key following during improvisation
-- Single foot-pedal control for state management
-- Local/offline operation (no cloud dependency for core loop)
-- Support for both pre-made stems/loops and lightweight generative accompaniment
-- Integration point for custom state-estimation library (stateest.so)
+#### Podofile := a pedal that loves your feet, and your audiences feet... 
 
-Out of Scope (Phase 1):
-- Full multi-instrument live recording
+## 1.2 Scope (Refined Guidance)
+
+The system is intended to support a broad range of recognizable hooks, but development will proceed incrementally:
+
+- Initial implementation will use a **small curated set of simple hooks**
+- The system should be designed to **scale to broader libraries without architectural changes**
+- Performance should degrade gracefully rather than fail catastrophically
+
+**Design philosophy:**  
+> Favor robustness and musical usability over exhaustive coverage.
+
+### In Scope
+- Real-time guitar audio input (including distortion)
+- Melody/hook recognition from a predefined song library
+- Automatic backing track triggering/generation
+- Tempo and key following
+- Single foot-pedal control
+- Fully local/offline operation
+- Hybrid backing: pre-made stems + lightweight generative
+- Integration with `stateest.so`
+
+### Out of Scope (Phase 1)
+- Full multi-instrument recording
 - Cloud-based large language model music generation
-- Mobile app UI (focus on headless/pedalboard operation)
+- Mobile app UI
 - Commercial licensing of copyrighted full tracks
 
-1.3 Definitions, Acronyms and Abbreviations
-- Podophile — AI Jam Assistant project name (tongue-in-cheek “pedal + audiophile”)
-- Hook — Short recognizable melody segment (intro, riff, chorus)
-- CQT — Constant-Q Transform
-- DTW — Dynamic Time Warping
-- MVP — Minimum Viable Product
-- RT — Real-time
+## 1.3 Definitions
 
-1.4 References
-- Feasibility discussion on melody detection, backing generation, and existing tools
-- Libraries: Basic Pitch, CREPE, Essentia, Librosa, Pedalboard, Torch, Rubber Band, FAISS
-- Hardware: Raspberry Pi guitar pedals, USB foot pedals
-- User’s pre-built state estimation library (stateest.so)
+- Hook — Recognizable melody segment  
+- CQT — Constant-Q Transform  
+- DTW — Dynamic Time Warping  
+- MVP — Minimum Viable Product  
+- RT — Real-time  
 
-Note on Intellectual Property
-The core concept of Podophile originated from mpeaton. This SDD and any assistance from Grok/xAI is provided as general technical guidance only. Any novel ideas contributed by mpeaton remain their intellectual property.
+## 1.4 References
 
-2. System Overview
+- Libraries: Basic Pitch, CREPE, Essentia, Librosa, Pedalboard, Torch, Rubber Band, FAISS  
+- Hardware: Raspberry Pi guitar pedals, USB foot pedals  
+- Custom library: `stateest.so`  
 
-Podophile is a real-time audio processing pipeline with three main phases:
-1. Listening & Feature Extraction
-2. Recognition & Decision
-3. Accompaniment
+---
 
-High-Level Flow (Mermaid source - copy into mermaid.live if needed):
+# 2. System Overview
 
+Podophile operates as a real-time adaptive audio system:
+
+1. Continuous listening and feature extraction  
+2. Joint recognition + tracking of musical intent  
+3. State-driven accompaniment generation  
+
+## Key Principle
+
+Recognition and temporal tracking are treated as a **unified estimation problem**, enabling:
+
+- Track-before-detect strategies
+- Continuous confidence accumulation
+- More stable behavior under noisy/distorted input
+
+## High-Level Flow
+
+```mermaid
 flowchart LR
-    Guitar[Guitar Audio In] 
+    Guitar[Guitar Audio In]
     --> AudioIO[Audio I/O]
     --> Features[Feature Extractor]
-    --> Transcriber[Melody Transcriber]
-    --> Matcher[Hook Matcher]
-    
-    Matcher --> State[State Machine + Foot Pedal]
-    State --> Backing[Backing Generator / Loader]
-    Backing --> Mixer[Mixer]
-    Mixer --> Output[Audio Out]
+    --> Estimation[Estimation Module<br/>Recognition + Tracking] 
+    Estimation[Estimation Module<br/>Recognition + Tracking] --> Transcriber[Melody Transcriber]
+    Features[Feature Extractor] --> Matcher[Hook Matcher]
+    Transcriber[Melody Transcriber] --> Backing[Backing Generator / Loader]
+    Estimation[Estimation Module<br/>Recognition + Tracking] --> Backing[Backing Generator / Loader]
+    Backing[Backing Generator / Loader] --> Mixer[Mixer]
+    Matcher[Hook Matcher]
+    Matcher[Hook Matcher] --> Backing[Backing Generator / Loader]
+    State[State Machine + Foot Pedal] --> Mixer[Mixer]
+    --> Output[Audio Out]
+```
 
-The system runs in a continuous low-latency audio callback. A finite state machine manages modes: Idle, Listening, Playing, Transition.
+---
 
-3. System Architecture
+# 3. System Architecture
 
-3.1 Architectural Style
-- Modular pipeline architecture optimized for real-time constraints.
-- Core in Python 3.12+.
-- Real-time audio via sounddevice / JACK/PipeWire.
-- ML inference via quantized PyTorch.
-- State estimation via pre-compiled stateest.so loaded from Python.
+## 3.1 Architectural Style
 
-3.2 High-Level Components (Mermaid source):
+- Modular real-time pipeline
+- Python 3.12+ (control + orchestration)
+- Native / compiled components for critical paths
+- Shared library integration (`stateest.so`)
 
+## 3.2 Updated Processing Model
+
+The system combines recognition and tracking into a single estimation stage:
+
+```text
+Audio → Features → Estimation (Recognition + Tracking) → State Machine → Backing → Mix
+```
+
+The estimation module:
+
+- Maintains temporal continuity
+- Produces confidence-weighted hypotheses
+- Outputs both identity (**what**) and position (**where**)
+
+## 3.3 High-Level Components
+```mermaid
 flowchart TD
     subgraph Input["Input"]
         Guitar[Guitar Audio]
+        Pedal[Foot Pedal]
     end
+
     subgraph Processing["Processing Pipeline"]
         AudioIO[Audio I/O]
         Features[Feature Extraction]
-        Recognition[Melody Recognition + stateest.so]
-        StateMachine[State Machine + Foot Pedal]
+        Recognition[Melody Recognition]
+        Estimation["Unified Estimation & Tracking"]
+        StateMachine[State Machine]
         BackingEngine[Backing Engine]
     end
+
     subgraph Output["Output"]
         Mixer[Audio Mixer]
         Out[Audio Out]
     end
+
     Guitar --> AudioIO
     AudioIO --> Features
     Features --> Recognition
-    Recognition --> StateMachine
+    Recognition --> Estimation
+    Estimation --> StateMachine
+    Pedal --> StateMachine
     StateMachine --> BackingEngine
     BackingEngine --> Mixer
+    AudioIO --> Mixer
     Mixer --> Out
+ ```
 
-Main Components:
-1. Audio Interface Layer — Low-latency guitar input + effects
-2. Feature Extraction Module — Pitch, chroma/CQT, onset, beat tracking
-3. Melody Recognition Module — Uses stateest.so for robust tracking on distorted guitar
-4. State Machine & Control — Single foot pedal control
-5. Backing Track Engine — Hybrid (stems or generative)
-6. Mixer & Output — Live guitar + backing mix
+## 3.4 Core Components
 
-4. Project Structure (Mermaid source):
+1. **Audio Interface Layer**  
+2. **Feature Extraction Module**  
+3. **Estimation Module** (Recognition + Tracking unified) 
+4. **Melody Recognition**  
+5. **State Machine & Control**  
+6. **Backing Engine**  
+7. **Mixer & Output**  
 
+---
+
+# 4. State Machine (Formalized)
+
+The state machine is the central behavioral controller and must prioritize stability and musical usability.
+
+## 4.1 Design Goals
+
+- Avoid rapid oscillation between states
+- Handle uncertain recognition gracefully
+- Support user override via foot pedal
+- Maintain musical continuity during transitions
+
+## 4.2 States
+
+### Idle
+- System inactive
+- No detection or backing
+
+### Armed
+- Listening for potential hooks
+- Low threshold for candidate generation
+
+### Candidate
+- A potential hook is being detected
+- Confidence is accumulating over time
+- No backing yet
+
+### Locked
+- Hook is confirmed with sufficient confidence
+- System commits to interpretation
+
+### Playing
+- Backing track is active
+- System tracks tempo/position continuously
+
+### Recovery
+- Tracking confidence degraded
+- Attempts to re-align without immediately dropping backing
+
+### Override
+- Foot pedal forces a manual transition such as start, stop, reset, or bypass
+
+## 4.3 State Diagram
+
+```mermaid
+stateDiagram-v2
+    [*] --> Idle
+
+    Idle --> Armed: pedal arm / auto-arm
+    Armed --> Candidate: initial match
+    Candidate --> Armed: confidence decays
+    Candidate --> Locked: threshold + stability met
+    Locked --> Playing: backing engaged
+
+    Playing --> Recovery: tracking confidence drops
+    Recovery --> Playing: re-acquired
+    Recovery --> Armed: tracking lost / reset
+
+    Armed --> Override: pedal override
+    Candidate --> Override: pedal override
+    Locked --> Override: pedal override
+    Playing --> Override: pedal override
+    Recovery --> Override: pedal override
+
+    Override --> Idle: stop / bypass
+    Override --> Armed: re-arm
+    Override --> Playing: force start
+
+    Playing --> Idle: stop
+    Armed --> Idle: disarm
+```
+
+## 4.4 Transition Logic View
+
+```mermaid
 flowchart TD
-    root[Podophile Project Root] 
+    I[Idle] -->|pedal arm / auto-arm| A[Armed]
+    A -->|initial match| C[Candidate]
+    C -->|confidence threshold + temporal stability| L[Locked]
+    C -->|confidence decays| A
+    L -->|backing engaged| P[Playing]
+    P -->|tracking confidence drops| R[Recovery]
+    R -->|re-acquired| P
+    R -->|tracking lost / reset| A
+
+    I -. pedal override .-> O[Override]
+    A -. pedal override .-> O
+    C -. pedal override .-> O
+    L -. pedal override .-> O
+    P -. pedal override .-> O
+    R -. pedal override .-> O
+
+    O -->|stop / bypass| I
+    O -->|re-arm| A
+    O -->|force start| P
+```
+
+## 4.5 Confidence-Driven Behavior
+
+All transitions are governed by continuous confidence signals:
+
+- Match confidence
+- Temporal alignment confidence
+- Feature reliability
+
+Recommended techniques:
+
+- Hysteresis thresholds
+- Multi-frame confirmation
+- Confidence decay over time
+
+---
+
+# 5. Backing Engine (Phased Design)
+
+## Phase 1 (MVP)
+- Pre-rendered stems
+- Time-stretch and pitch-shift
+
+## Phase 2
+- Adaptive arrangement (sections, dynamics)
+
+## Phase 3
+- Lightweight generative accompaniment
+
+---
+
+# 6. Data Design
+
+- **Hook database:** JSON + FAISS
+- **Config:** thresholds, mappings, model paths
+- **Estimator config:** parameters for unified tracking/recognition
+- **Library integration:** `stateest.so` path and runtime parameters
+
+## Project Structure
+
+```mermaid
+flowchart TD
+    root[Podophile Project Root]
     root --> src[src/]
     root --> lib[lib/]
     root --> db[db/]
@@ -129,7 +316,7 @@ flowchart TD
     subgraph src["src/ - Source Code"]
         audio[audio_io.py]
         features[features.py]
-        recognizer[recognizer.py]
+        estimator[estimator.py]
         state[state_machine.py]
         backing[backing.py]
         main[main.py]
@@ -146,38 +333,51 @@ flowchart TD
     subgraph docs["docs/"]
         sdd[SDD.md]
     end
+```
 
-5. Data Design
-- Hook Database: JSON + FAISS index (in db/hooks/)
-- Configuration: config.yaml (thresholds, model paths, stateest.so location, pedal mapping)
-- State Estimator Config: Parameters passed to stateest.so
+---
 
-6. Non-Functional Requirements
-- End-to-end latency: < 200 ms (target < 150 ms)
-- Suitable for Raspberry Pi 5 or laptop
-- Robust to distorted guitar signals
-- Easy loading of stateest.so
+# 7. Non-Functional Requirements
 
-7. Technology Stack
-- Python 3.12 (core)
-- stateest.so (shared library)
-- Audio: sounddevice, numpy, librosa, essentia, pedalboard
-- ML: quantized PyTorch
-- Matching: FAISS
-- Library loading: ctypes (preferred)
-- Control: python-rtmidi or RPi.GPIO
+- Latency target: **< 200 ms** (goal **< 150 ms**)
+- Real-time safe processing
+- Robust to distortion and expressive playing
+- Graceful degradation under uncertainty
 
-8. Implementation Roadmap
-Phase 0: Basic audio I/O + feature extraction
-Phase 1: Melody matching + foot pedal + simple backing triggers
-Phase 2: Integrate stateest.so for robust detection
-Phase 3: Full tempo/key sync, hybrid backing, live optimization
+---
 
-9. Risks and Mitigations
-- Latency → Profile and quantize models
-- Recognition on distortion → Use stateest.so filtering
-- Tempo drift → Continuous adaptive tracking
-- Copyright → Start with generated/public-domain material
+# 8. Implementation Guidance
 
-10. Final Note
+## 8.1 Real-Time Constraints
 
+- Audio thread must remain non-blocking
+- No dynamic allocation in callback
+- Use queues between stages
+
+## 8.2 Confidence Propagation
+
+The system should propagate confidence alongside data:
+
+- Feature confidence
+- Estimation confidence
+- Tracking stability
+
+---
+
+# 9. Implementation Roadmap
+Phase 0: Basic audio I/O + feature extraction + simple generation 
+Phase 1: Melody matching + foot pedal + simple backing triggers  
+Phase 2: Integrate stateest.so (feature tracking) 
+Phase 3: Full tempo/key sync and optimization + adaptive generation 
+
+
+# 10. Risks and Mitigations (Updated)
+
+| Risk | Mitigation |
+|------|------------|
+| False positives | Multi-frame confirmation + hysteresis |
+| Latency | Profiling + model optimization |
+| Tracking instability | Unified estimation + recovery state |
+| Over-generalization | Start with curated hook set |
+
+---
