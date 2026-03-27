@@ -4,47 +4,57 @@ from typing import Dict, Any
 
 class FeatureExtractor:
     """
-    Improved feature extraction with better low-range pitch detection and smoothing.
-    Uses overlapped 1024-sample windows from the ring buffer.
+    Uses overlapped 1024-sample windows - the same strategy that worked in test_pitch.py.
     """
     def __init__(self, sample_rate: int = 44100):
         self.sample_rate = sample_rate
         self.frame_count = 0
+        self.last_block = None
 
-        # Guitar range
-        self.fmin = 70.0      # Low E2
-        self.fmax = 1600.0    # High E6 with headroom
+        self.fmin = 75.0
+        self.fmax = 1600.0
 
-        # Simple pitch smoothing (exponential moving average)
         self.smoothed_pitch = 0.0
-        self.pitch_alpha = 0.7   # smoothing factor
+        self.pitch_alpha = 0.5
+        self.pitch_history = []
 
     def process(self, audio_frame: Dict[str, Any]) -> Dict[str, Any]:
         self.frame_count += 1
         frame_id = audio_frame['frame_id']
 
-        # Get audio (should be 1024 samples from last 2 blocks)
-        audio = np.array(audio_frame['audio'], dtype=np.float32)
+        # Get current 512-sample block
+        current = audio_frame['audio']
+        if not isinstance(current, np.ndarray):
+            current = np.array(current, dtype=np.float32)
+        else:
+            current = current.astype(np.float32)
 
-        # Ensure exactly 1024 samples
-        if len(audio) < 1024:
-            audio = np.pad(audio, (0, 1024 - len(audio)), mode='constant')
-        elif len(audio) > 1024:
+        # Build overlapped 1024-sample window
+        if self.last_block is None:
+            audio = current
+        else:
+            audio = np.concatenate([self.last_block, current])
+
+        # Keep last 1024 samples
+        if len(audio) > 1024:
             audio = audio[-1024:]
+        elif len(audio) < 1024:
+            audio = np.pad(audio, (0, 1024 - len(audio)), 'constant')
+
+        # Save current block for next frame
+        self.last_block = current[-min(512, len(current)) : ]
 
         rms = float(np.sqrt(np.mean(audio ** 2)))
         peak = float(np.max(np.abs(audio)))
 
         # Onset strength
         onset_env = librosa.onset.onset_strength(
-            y=audio,
-            sr=self.sample_rate,
-            hop_length=256,
-            n_fft=1024
+            y=audio, sr=self.sample_rate, hop_length=256, n_fft=1024
         )
         onset_strength = float(np.mean(onset_env)) if len(onset_env) > 0 else 0.0
 
-        # Pitch detection - tuned for full guitar range
+        # Pitch detection
+        raw_pitch = 0.0
         try:
             f0 = librosa.yin(
                 audio,
@@ -56,28 +66,32 @@ class FeatureExtractor:
                 trough_threshold=0.1
             )
 
-            valid_f0 = f0[f0 > 0]
-            raw_pitch = float(np.median(valid_f0)) if len(valid_f0) > 0 else 0.0
-
-            # Simple exponential smoothing on pitch to reduce jitter
-            if raw_pitch > 70:
-                if self.smoothed_pitch == 0.0:
-                    self.smoothed_pitch = raw_pitch
-                else:
-                    self.smoothed_pitch = self.pitch_alpha * self.smoothed_pitch + (1 - self.pitch_alpha) * raw_pitch
-                pitch = self.smoothed_pitch
-            else:
-                pitch = 0.0
-
-            pitch_confidence = 0.78 if pitch > 70 else 0.0
+            valid_f0 = f0[f0 > 20]
+            raw_pitch = float(np.median(valid_f0)) if len(valid_f0) > 5 else 0.0
 
         except Exception:
-            pitch = 0.0
-            pitch_confidence = 0.0
+            pass
 
-        # Debug output every 10 frames
-        if self.frame_count % 10 == 0:
-            print(f"DEBUG Feature [{frame_id}] pitch={pitch:.1f}Hz  onset={onset_strength:.3f}  rms={rms:.3f}  confidence={pitch_confidence:.2f}")
+        # Strong smoothing
+        if 75 < raw_pitch < 1600:
+            if self.smoothed_pitch == 0.0:
+                self.smoothed_pitch = raw_pitch
+            else:
+                self.smoothed_pitch = self.pitch_alpha * self.smoothed_pitch + (1 - self.pitch_alpha) * raw_pitch
+
+            self.pitch_history.append(self.smoothed_pitch)
+            if len(self.pitch_history) > 8:
+                self.pitch_history.pop(0)
+            pitch = float(np.median(self.pitch_history))
+        else:
+            pitch = 0.0
+            if self.pitch_history:
+                self.pitch_history.pop(0)
+
+        pitch_confidence = 0.82 if pitch > 80 else 0.0
+
+        if self.frame_count % 8 == 0:
+            print(f"DEBUG Feature [{frame_id}] raw={raw_pitch:.1f}Hz → smoothed={pitch:.1f}Hz  onset={onset_strength:.3f} rms={rms:.5f} conf={pitch_confidence:.2f}")
 
         return {
             'frame_id': frame_id,

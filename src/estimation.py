@@ -117,5 +117,6 @@ class Estimation:
 
             except Exception as e:
                 print(f"Kalman update warning: {e}")
-
+        self.state['rms']= features.get('rms', 0.0)
+        self.state['onset_strength'] = features.get('onset_strength', 0.0) 
         return self.state
