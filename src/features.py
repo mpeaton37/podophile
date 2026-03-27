@@ -55,7 +55,12 @@ class FeatureExtractor:
 
         # Pitch detection
         raw_pitch = 0.0
+        yin_f0 = None
         try:
+            # Debug: print audio window stats
+            if self.frame_count <= 16 or self.frame_count % 8 == 0:
+                print(f"DEBUG [{frame_id}] audio window: dtype={audio.dtype}, shape={audio.shape}, min={audio.min():.5f}, max={audio.max():.5f}, mean={audio.mean():.5f}")
+                print(f"DEBUG [{frame_id}] first 10 samples: {audio[:10]}")
             f0 = librosa.yin(
                 audio,
                 fmin=self.fmin,
@@ -65,12 +70,17 @@ class FeatureExtractor:
                 hop_length=256,
                 trough_threshold=0.1
             )
-
+            yin_f0 = f0
             valid_f0 = f0[f0 > 20]
             raw_pitch = float(np.median(valid_f0)) if len(valid_f0) > 5 else 0.0
 
-        except Exception:
-            pass
+            # Debug: print yin output
+            if self.frame_count <= 16 or self.frame_count % 8 == 0:
+                print(f"DEBUG [{frame_id}] librosa.yin output: {f0}")
+                print(f"DEBUG [{frame_id}] valid_f0: {valid_f0}")
+
+        except Exception as e:
+            print(f"YIN error on frame {frame_id}: {e}")
 
         # Strong smoothing
         if 75 < raw_pitch < 1600:
@@ -90,7 +100,7 @@ class FeatureExtractor:
 
         pitch_confidence = 0.82 if pitch > 80 else 0.0
 
-        if self.frame_count % 8 == 0:
+        if self.frame_count % 8 == 0 or self.frame_count <= 16:
             print(f"DEBUG Feature [{frame_id}] raw={raw_pitch:.1f}Hz → smoothed={pitch:.1f}Hz  onset={onset_strength:.3f} rms={rms:.5f} conf={pitch_confidence:.2f}")
 
         return {
