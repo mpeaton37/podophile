@@ -72,7 +72,7 @@ class FeatureExtractor:
             )
             yin_f0 = f0
             valid_f0 = f0[f0 > 20]
-            raw_pitch = float(np.median(valid_f0)) if len(valid_f0) > 5 else 0.0
+            raw_pitch = float(np.median(valid_f0)) if len(valid_f0) > 0 else 0.0
 
             # Debug: print yin output
             if self.frame_count <= 16 or self.frame_count % 8 == 0:
