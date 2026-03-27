@@ -1,7 +1,7 @@
 import numpy as np
 from typing import Dict, Any, Optional
 
-import _stateest
+import stateest
 
 class Estimation:
     def __init__(self, use_stateest: bool = True):
@@ -34,7 +34,7 @@ class Estimation:
             R = np.array([[0.3]])                     # measurement noise - tune this
             B = np.zeros((2, 1))
 
-            self.stateest = _stateest.KalmanFilter(F, Q, H, R, B)
+            self.stateest = stateest.KalmanFilter(F, Q, H, R, B)
             self.stateest.init(np.zeros(2), np.eye(2) * 5.0)
 
             print("✅ KalmanFilter initialized with musical model")

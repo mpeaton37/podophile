@@ -1,4 +1,4 @@
-cclass StateMachine:
+class StateMachine:
     """
     Podophile State Machine
     Designed for musical stability and low false positives.
