@@ -23,6 +23,8 @@ def main():
 
         # Persistent header
 
+        print("Frame | RMS    | Onset  | Pitch   | Conf   | State      | PhaseErr")
+        print("-" * 72)
         while True:
             audio_frame = audio_io.read()
             features = feature_extractor.process(audio_frame)
@@ -34,8 +36,6 @@ def main():
             backing.generate(current_state, est_state)
 
             # Live updating line (overwrites itself)
-            print("Frame | RMS    | Onset  | Pitch   | Conf   | State      | PhaseErr")
-            print("-" * 72)
             print(f"{est_state['frame_count']:5d} | "
                   f"{features.get('rms', 0):.4f} | "
                   f"{features.get('onset_strength', 0):.3f} | "
