@@ -1,11 +1,5 @@
-import sys
 import numpy as np
 from typing import Dict, Any, Optional
-
-# Path to your compiled bindings
-STATEEST_PATH = "/home/mpeaton/projects/STATE/state-est-testbed/python/stateest"
-if STATEEST_PATH not in sys.path:
-    sys.path.insert(0, STATEEST_PATH)
 
 import _stateest
 
