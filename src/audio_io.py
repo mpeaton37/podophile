@@ -4,30 +4,23 @@ from typing import Dict, Any
 
 class AudioIO:
     """
-    Real audio input for guitar using sounddevice.
-    Uses blocking read for simplicity in the MVP.
+    Real audio input optimized for lower CPU load.
+    Using 22050 Hz sample rate as requested.
     """
-    def __init__(self, sample_rate: int = 44100, block_size: int = 512, device: int | None = None):
+    def __init__(self, sample_rate: int = 22050, block_size: int = 2048, device: int | None = None):
         self.sample_rate = sample_rate
         self.block_size = block_size
-        self.device = device  # 0 = Scarlett 2i4, None = default
+        self.device = device
         self.frame_count = 0
         self.stream = None
-
-        print("Available audio devices:")
-        print(sd.query_devices())
-        if device is not None:
-            print(f"Using specified device: {device}")
-        else:
-            print("Using default audio device")
+        self.overflow_count = 0
 
     def start(self):
-        """Start the input stream."""
         try:
             self.stream = sd.InputStream(
                 samplerate=self.sample_rate,
                 blocksize=self.block_size,
-                channels=1,                    # Mono for guitar
+                channels=1,
                 dtype='float32',
                 device=self.device
             )
@@ -38,22 +31,21 @@ class AudioIO:
             print(f"❌ Failed to start audio stream: {e}")
 
     def read(self) -> Dict[str, Any]:
-        """Read one block of audio (blocking)."""
         self.frame_count += 1
 
         try:
-            # Correct way to read from sounddevice stream
             audio_data, overflowed = self.stream.read(self.block_size)
 
             if overflowed:
-                print("⚠️ Audio buffer overflow - consider larger block_size")
+                self.overflow_count += 1
+                if self.overflow_count % 8 == 0:   # don't spam
+                    print(f"⚠️ Audio buffer overflow ({self.overflow_count} total)")
 
             audio_data = audio_data.flatten()
 
             rms = float(np.sqrt(np.mean(audio_data ** 2)))
             peak = float(np.max(np.abs(audio_data)))
-            # Crude onset proxy for now
-            onset_strength = min(1.0, rms * 12.0)
+            onset_strength = min(1.0, rms * 10.0)
 
             return {
                 'audio': audio_data.tolist(),
@@ -66,7 +58,6 @@ class AudioIO:
             }
         except Exception as e:
             print(f"Audio read error: {e}")
-            # Return silent frame as fallback
             return {
                 'audio': [0.0] * self.block_size,
                 'frame_id': self.frame_count,
@@ -78,9 +69,8 @@ class AudioIO:
             }
 
     def stop(self):
-        """Stop the audio stream."""
         if self.stream is not None:
             self.stream.stop()
             self.stream.close()
             self.stream = None
-            print("🛑 Audio stream stopped")
+            print(f"🛑 Audio stream stopped ({self.overflow_count} overflows total)")
