@@ -113,7 +113,7 @@ class Estimation:
                 self.state['covariance'] = cov_val
 
                 # Simulate phase_error for visibility
-                self.state['phase_error'] = 0.10 * np.sin(self.frame_count * 0.13)
+                self.state['phase_error'] = 0.01 * np.sin(self.frame_count * 0.13)
 
             except Exception as e:
                 print(f"Kalman update warning: {e}")

@@ -2,12 +2,8 @@ import sounddevice as sd
 import numpy as np
 from typing import Dict, Any
 from ring_buffer import RingBuffer
-import time
 
 class AudioIO:
-    """
-    Real-time audio input using callback + ring buffer.
-    """
     def __init__(self, sample_rate: int = 44100, block_size: int = 512, device: int | None = None):
         self.sample_rate = sample_rate
         self.block_size = block_size
@@ -17,7 +13,6 @@ class AudioIO:
         self.stream = None
 
     def start(self):
-        """Start the audio input stream with callback."""
         try:
             self.stream = sd.InputStream(
                 samplerate=self.sample_rate,
@@ -28,37 +23,31 @@ class AudioIO:
                 callback=self._audio_callback
             )
             self.stream.start()
-            print(f"✅ Real-time audio stream started @ {self.sample_rate} Hz")
-            print("   → Play your guitar!")
+            print(f"✅ Real-time audio stream started @ {self.sample_rate} Hz, block size {self.block_size}")
         except Exception as e:
             print(f"❌ Failed to start audio stream: {e}")
 
     def _audio_callback(self, indata, frames, time_info, status):
-        """Fast callback - only writes to ring buffer."""
         if status:
             print("Audio callback status:", status)
         self.frame_count += 1
         self.ring_buffer.write(indata.flatten())
 
     def read(self) -> Dict[str, Any]:
-        """Read latest available block from ring buffer (non-blocking)."""
-        audio_data = self.ring_buffer.read()
+        """Return latest audio data by combining last 2 blocks (1024 samples)."""
+        self.frame_count += 1
 
-        if audio_data is None:
-            # No new data available
-            return {
-                'audio': [0.0] * self.block_size,
-                'frame_id': self.frame_count,
-                'sample_rate': self.sample_rate,
-                'block_size': self.block_size,
-                'rms': 0.0,
-                'onset_strength': 0.0,
-                'peak': 0.0
-            }
+        combined = self.ring_buffer.read_last_n(n=2)
+
+        if combined is None or len(combined) < 1024:
+            # Fallback silent frame
+            audio_data = np.zeros(1024, dtype=np.float32)
+        else:
+            audio_data = combined[-1024:]   # take last 1024 samples
 
         rms = float(np.sqrt(np.mean(audio_data ** 2)))
         peak = float(np.max(np.abs(audio_data)))
-        onset_strength = min(1.0, rms * 12.0)   # crude for now
+        onset_strength = min(1.0, rms * 12.0)
 
         return {
             'audio': audio_data.tolist(),
@@ -67,7 +56,8 @@ class AudioIO:
             'block_size': self.block_size,
             'rms': rms,
             'onset_strength': onset_strength,
-            'peak': peak
+            'peak': peak,
+            'effective_length': len(audio_data)
         }
 
     def stop(self):
