@@ -2,7 +2,7 @@ import os
 import numpy as np
 import soundfile as sf
 import sys
-import traceback
+from collections import Counter
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'src')))
 
@@ -10,7 +10,7 @@ from features import FeatureExtractor
 from recognition import Recognition
 
 def filename_to_expected_note_and_freq(filename: str) -> tuple[str, float]:
-    """Corrected and extended mapping for Kaggle guitar single-note dataset."""
+    """Corrected mapping for Kaggle guitar single-note dataset."""
     parts = filename.split('_')
     if len(parts) < 2:
         return ("Unknown", 0.0)
@@ -25,7 +25,7 @@ def filename_to_expected_note_and_freq(filename: str) -> tuple[str, float]:
         'E6_9': ('C#3', 138.59), 'E6_10': ('D3', 146.83), 'E6_11': ('D#3', 155.56),
         'E6_12': ('E3', 164.81),
 
-        # A5 string - extended higher frets
+        # A5 string
         'A5_0': ('A2', 110.00), 'A5_1': ('A#2', 116.54), 'A5_2': ('B2', 123.47),
         'A5_3': ('C3', 130.81), 'A5_4': ('C#3', 138.59), 'A5_5': ('D3', 146.83),
         'A5_6': ('D#3', 155.56), 'A5_7': ('E3', 164.81), 'A5_8': ('F3', 174.61),
@@ -39,9 +39,8 @@ def filename_to_expected_note_and_freq(filename: str) -> tuple[str, float]:
         'G3_3': ('A#3', 233.08), 'G3_4': ('B3', 246.94), 'G3_5': ('C4', 261.63),
         'G3_6': ('C#4', 277.18), 'G3_7': ('D4', 293.66), 'G3_8': ('D#4', 311.13),
         'G3_9': ('E4', 329.63), 'G3_10': ('F4', 349.23), 'G3_11': ('F#4', 369.99),
-        'G3_12': ('G4', 392.00),
 
-        # B2 string (high B) - extended higher frets
+        # B2 string
         'B2_0': ('B3', 246.94), 'B2_1': ('C4', 261.63), 'B2_2': ('C#4', 277.18),
         'B2_3': ('D4', 293.66), 'B2_4': ('D#4', 311.13), 'B2_5': ('E4', 329.63),
         'B2_6': ('F4', 349.23), 'B2_7': ('F#4', 369.99), 'B2_8': ('G4', 392.00),
@@ -70,11 +69,7 @@ def test_guitar_notes():
     dataset_dir = "./datasets/guitar/acoustic"
     if not os.path.exists(dataset_dir):
         print(f"❌ Dataset not found at {dataset_dir}")
-        print("   Make sure you ran: kagglehub.dataset_download(...)")
         return
-    
-    print(f"Dataset found at: {dataset_dir}")
-    print(f"Total WAV files: {len([f for f in os.listdir(dataset_dir) if f.endswith('.wav')])}")
     
     recognizer = Recognition()
     extractor = FeatureExtractor(sample_rate=44100, debug=False)
@@ -85,7 +80,7 @@ def test_guitar_notes():
     total = 0
     results = []
     
-    print(f"\nProcessing first 80 files for speed...\n")
+    print(f"Testing first 80 files...\n")
     
     for filename in files[:80]:
         filepath = os.path.join(dataset_dir, filename)
@@ -98,42 +93,58 @@ def test_guitar_notes():
             if len(audio) < 512:
                 results.append(f"{filename:14} | SKIPPED (too short)")
                 continue
+
+# Process multiple frames and do majority vote
+            note_votes = []
+            conf_sum = 0.0
+            conf_count = 0
+            step = max(len(audio) // 8, 2048)
+
+            for i in range(0, len(audio) - 2048, step):
+                segment = audio[i:i+4096] if i + 4096 <= len(audio) else audio[i:]
+                frame = {'audio': segment.tolist(), 'frame_id': i}
+                features = extractor.process(frame)
+                detected_note, confidence = recognizer.detect_note(features)
                 
-            frame = {'audio': audio.tolist(), 'frame_id': 0}
-            features = extractor.process(frame)
-            
-            detected_note, confidence = recognizer.detect_note(features)
+                if detected_note != "None" and confidence > 0.3:
+                    note_votes.append(detected_note)
+                    conf_sum += confidence
+                    conf_count += 1
+
+            # Majority vote + average confidence
+            if note_votes:
+                most_common_note = Counter(note_votes).most_common(1)[0][0]
+                final_conf = conf_sum / conf_count if conf_count > 0 else 0.0
+            else:
+                most_common_note = "None"
+                final_conf = 0.0
+
+#            print(note_votes)
             expected_note, expected_freq = filename_to_expected_note_and_freq(filename)
-            
-            pitch = features.get('pitch', 0.0)
+            pitch = features.get('pitch', 0.0) if 'features' in locals() else 0.0
             pitch_error = abs(pitch - expected_freq) if expected_freq > 0 else 999.0
-            
-            is_good = (detected_note == expected_note or pitch_error < 15.0) and confidence >= 0.50            
+
+            is_good = (most_common_note == expected_note or pitch_error < 15.0) and final_conf >= 0.50
+
             status = "[GOOD]" if is_good else "[weak]"
             if is_good:
                 good_count += 1
             total += 1
-            
+
             results.append(
                 f"{filename:14} | exp {expected_note:4} ({expected_freq:5.1f} Hz) "
-                f"→ det {detected_note:6} ({pitch:5.1f} Hz, err={pitch_error:4.1f} Hz, conf={confidence:.2f}) {status}"
+                f"→ det {most_common_note:6} (conf={final_conf:.2f}) {status}"
             )
-            
+
         except Exception as e:
-            results.append(f"{filename:14} | ERROR: {str(e)[:80]}")
-            print(f"Error processing {filename}: {e}")  # Print immediately for debugging
+            results.append(f"{filename:14} | ERROR: {str(e)[:60]}")
     
     print("\n".join(results))
     
     print("\n" + "="*95)
-    if total == 0:
-        print("❌ No files were processed successfully. Check dataset path and FeatureExtractor.")
-    else:
-        print(f"Summary: {good_count}/{total} notes detected accurately (error < 12 Hz + conf ≥ 0.52)")
-        print(f"Success rate: {100 * good_count / total:.1f}%")
-    
-    print("\nNote: This tests raw individual note detection.")
-    print("Hook mapping is handled separately in recognize().")
+    print(f"Summary: {good_count}/{total} notes detected accurately")
+    print(f"Success rate: {100 * good_count / total:.1f}%")
+    print("\nThis test uses majority vote across multiple frames for robustness.")
 
 if __name__ == "__main__":
     test_guitar_notes()

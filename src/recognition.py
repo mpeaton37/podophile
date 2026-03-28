@@ -9,7 +9,7 @@ class Recognition:
       2. Higher-level hook/riff mapping
     """
     def __init__(self):
-        # Layer 1: Full guitar note detection
+        # Layer 1: Full guitar note detection (used by test_guitar_notes.py)
         self.note_library = {
             'E2':  {'center': 82.41, 'tolerance': 6.0},
             'F2':  {'center': 87.31, 'tolerance': 6.0},
@@ -62,7 +62,7 @@ class Recognition:
             'E6':  {'center': 1318.51, 'tolerance': 24.0},
         }
 
-        # Layer 2: Hook mapping
+        # Layer 2: Hook / riff mapping
         self.hook_library = {
             'LowE_riff': ['E2'],
             'A_section': ['A2'],
@@ -75,10 +75,11 @@ class Recognition:
         self.min_confirm = 5
 
     def reset(self):
+        """Clear history for independent test runs."""
         self.recent_notes.clear()
 
     def detect_note(self, features: Dict[str, Any]) -> Tuple[str, float]:
-        """Return best individual note name + confidence with strong anti-octave bias."""
+        """Return best individual note name + confidence."""
         pitch = features.get('pitch', 0.0)
         pitch_conf = features.get('pitch_confidence', 0.0)
         rms = features.get('rms', 0.0)
@@ -102,32 +103,13 @@ class Recognition:
                          0.07 * onset +
                          0.03 * min(rms * 12, 1.0))
 
-                # Strong anti-octave bias - this is the key for guitar
-                if pitch < 320:
-                    if name in ('E2', 'F2', 'G2', 'A2', 'B2', 'C3', 'D3'):
-                        score *= 1.40   # Very strong boost for low fundamentals
-                    elif name in ('E3', 'F3', 'G3', 'A3'):
-                        score *= 1.20
-
+                
                 if score > best_score:
                     best_score = score
                     best_note = name
+        min_threshold = 0.72 if pitch > 300 else 0.520
 
-        # If the best candidate is still weak, try a simple harmonic check
-        if best_score < 0.60 and pitch > 130:
-            # Check if pitch looks like 2nd harmonic of a lower note
-            candidate_fund = pitch / 2
-            for name, info in self.note_library.items():
-                center = info['center']
-                if abs(candidate_fund - center) < info['tolerance'] * 1.2:
-                    # Re-score with fundamental
-                    score = 0.55 * pitch_conf   # lower confidence for harmonic correction
-                    if score > best_score:
-                        best_score = score
-                        best_note = name
-                    break
-
-        if best_score < 0.50:
+        if best_score < min_threshold:
             return "None", 0.0
 
         return best_note, best_score
