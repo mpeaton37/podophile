@@ -4,102 +4,59 @@ from typing import Dict, Any
 
 class FeatureExtractor:
     """
-    Fast guitar pitch feature extractor using yin.
-    Large overlapped windows for stability on low notes.
+    Clean YIN-based extractor for guitar single notes.
+    Processes the full clip for dataset files (sustained notes).
     """
     def __init__(self, sample_rate: int = 44100, debug: bool = False):
         self.sample_rate = sample_rate
         self.debug = debug
-
         self.frame_count = 0
-        self.last_blocks = []
-
-        self.fmin = 65.0
-        self.fmax = 850.0
-
-        self.smoothed_pitch = 0.0
-        self.pitch_alpha = 0.70
-        self.pitch_history = []
 
     def process(self, audio_frame: Dict[str, Any]) -> Dict[str, Any]:
         self.frame_count += 1
-        frame_id = audio_frame.get('frame_id', 0)
+        frame_id = audio_frame.get('frame_id', self.frame_count)
 
-        # Current block
-        current = audio_frame['audio']
-        if not isinstance(current, np.ndarray):
-            current = np.array(current, dtype=np.float32)
-        else:
-            current = current.astype(np.float32)
+        # Full clip for dataset test files
+        audio = np.array(audio_frame['audio'], dtype=np.float32)
 
-        # Large overlapped window
-        self.last_blocks.append(current)
-        if len(self.last_blocks) > 12:
-            self.last_blocks.pop(0)
-
-        audio = np.concatenate(self.last_blocks)
-        if len(audio) > 6144:
-            audio = audio[-6144:]
-        elif len(audio) < 6144:
-            audio = np.pad(audio, (0, 6144 - len(audio)), 'constant')
+        if len(audio) < 512:
+            return {'pitch': 0.0, 'pitch_confidence': 0.0, 'rms': 0.0, 'onset_strength': 0.0, 'frame_id': frame_id}
 
         rms = float(np.sqrt(np.mean(audio ** 2)))
+        onset_strength = float(np.mean(librosa.onset.onset_strength(y=audio, sr=self.sample_rate)))
 
-        # Onset
-        onset_env = librosa.onset.onset_strength(
-            y=audio, sr=self.sample_rate, hop_length=512, n_fft=2048
-        )
-        onset_strength = float(np.mean(onset_env)) if len(onset_env) > 0 else 0.0
-
-        # YIN pitch detection
-        raw_pitch = 0.0
         try:
             f0 = librosa.yin(
-                audio,
-                fmin=self.fmin,
-                fmax=self.fmax,
+                y=audio,
+                fmin=65.0,
+                fmax=1200.0,
                 sr=self.sample_rate,
                 frame_length=2048,
                 hop_length=512,
                 trough_threshold=0.08
             )
-            valid_f0 = f0[(f0 > 65) & (f0 < 850)]
-            if len(valid_f0) > 2:
-                raw_pitch = float(np.median(valid_f0))
 
-            # Mild anti-octave bias
-            if raw_pitch > 0:
-                self.pitch_history.append(raw_pitch)
-                if len(self.pitch_history) > 10:
-                    self.pitch_history.pop(0)
-                if len(self.pitch_history) > 4:
-                    lowest = np.min(self.pitch_history)
-                    if raw_pitch > lowest * 1.65:
-                        raw_pitch = lowest
+            valid_f0 = f0[(f0 > 65) & (f0 < 1000)]
+            raw_pitch = float(np.median(valid_f0)) if len(valid_f0) > 4 else 0.0
+
+            # Simple confidence based on consistency and energy
+            pitch_confidence = 0.0
+            if len(valid_f0) > 5:
+                consistency = 1.0 - np.std(valid_f0) / (np.mean(valid_f0) + 1e-6)
+                energy_factor = min(rms * 12, 1.0)
+                pitch_confidence = float(0.65 * consistency + 0.35 * energy_factor)
 
         except Exception:
-            pass
+            raw_pitch = 0.0
+            pitch_confidence = 0.0
 
-        # Smoothing
-        if 68 < raw_pitch < 800:
-            if self.smoothed_pitch == 0.0:
-                self.smoothed_pitch = raw_pitch
-            else:
-                self.smoothed_pitch = self.pitch_alpha * self.smoothed_pitch + (1 - self.pitch_alpha) * raw_pitch
-            pitch = self.smoothed_pitch
-        else:
-            pitch = 0.0
-            if self.pitch_history:
-                self.pitch_history.pop(0)
-
-        pitch_confidence = 0.88 if (pitch > 70 and pitch < 450) else 0.40
+        if self.debug and self.frame_count % 10 == 0:
+            print(f"DEBUG [{frame_id}] pitch={raw_pitch:.1f} Hz  rms={rms:.4f}  conf={pitch_confidence:.2f}")
 
         return {
-            'frame_id': frame_id,
-            'pitch': pitch,
-            'pitch_confidence': pitch_confidence,
-            'onset_strength': onset_strength,
-            'rms': rms,
-            'peak': float(np.max(np.abs(audio))),
-            'chroma': [0.1] * 12,
+            'pitch': float(raw_pitch),
+            'pitch_confidence': float(pitch_confidence),
+            'rms': float(rms),
+            'onset_strength': float(onset_strength),
+            'frame_id': frame_id
         }

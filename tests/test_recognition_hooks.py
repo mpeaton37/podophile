@@ -20,10 +20,10 @@ def test_recognition_hooks():
         return
 
     test_cases = [
-        ('E6_0', 'LowE_riff'),
-        ('A5_0', 'A_section'),
-        ('G3_0', 'G_riff'),
-        ('E6_10', 'None'),
+        ('E6_0', 'E2_hook'),
+        ('A5_0', 'A2_hook'),
+        ('G3_0', 'G3_hook'),
+        ('E6_10', 'D4_hook'),
         ('E6_11', 'None'),
         ('A5_10', 'G_riff'),
         ('A5_11', 'None'),
