@@ -13,8 +13,8 @@ from state_machine import StateMachine
 from backing import Backing
 
 def test_full_pipeline():
-    print("Podophile Full Pipeline Test - Ultra Safe Version")
-    print("=" * 85)
+    print("Podophile Full Pipeline Test - Concise Output")
+    print("=" * 80)
 
     sequence_path = "tests/test_sequence.wav"
     if not Path(sequence_path).exists():
@@ -35,8 +35,10 @@ def test_full_pipeline():
 
     block_size = 512
     i = 0
+    last_state = None
+    last_hook = None
 
-    print("Starting ultra-safe pipeline playback...\n")
+    print("Starting pipeline...\n")
 
     try:
         while i < len(audio_data) - block_size:
@@ -49,41 +51,40 @@ def test_full_pipeline():
             features = extractor.process(frame)
             candidate, conf = recognizer.recognize(features)
 
-            # === ULTRA SAFE ESTIMATOR CALL ===
-            try:
-                est_state = estimator.update(candidate,features)
-            except Exception as e:
-                print(f"  Estimator.update failed: {e}")
-                est_state = None
-
-            # Fallback if estimator returns None or invalid
+            est_state = estimator.update(features)
             if est_state is None or not isinstance(est_state, dict):
                 est_state = {
                     'confidence': float(conf),
                     'stability': 0.4,
                     'phase_err': 0.0,
                     'tempo': 120.0,
-                    'rms': features.get('rms', 0.0),
-                    'pitch': features.get('pitch', 0.0)
+                    'rms': features.get('rms', 0.0)
                 }
 
             current_state = state_machine.transition(est_state)
 
             backing.generate(current_state, est_state)
 
-            if i % (block_size * 8) == 0 or current_state != "Idle":
+            # Concise printing: only on changes or every 16 blocks
+            if (current_state != last_state or candidate != last_hook or 
+                i % (block_size * 16) == 0):
                 print(f"Frame {frame['frame_id']:4d} | Pitch {features.get('pitch', 0.0):6.1f} Hz | "
-                      f"Hook: {candidate:12s} | State: {current_state:10s} | Conf: {conf:.2f} | RMS: {features.get('rms', 0.0):.5f}")
+                      f"Hook: {candidate:12s} | State: {current_state:10s} | Conf: {conf:.2f}")
+
+                last_state = current_state
+                last_hook = candidate
 
             i += block_size
 
+    except KeyboardInterrupt:
+        print("\nTest stopped by user.")
     except Exception as e:
-        print(f"\nPipeline error: {e}")
+        print(f"\nError: {e}")
         import traceback
         traceback.print_exc()
 
-    print("\n" + "="*85)
-    print("Ultra-safe pipeline test completed.")
+    print("\n" + "="*80)
+    print("Pipeline test completed.")
 
 if __name__ == "__main__":
     test_full_pipeline()
