@@ -94,14 +94,23 @@ def test_guitar_notes():
                 results.append(f"{filename:14} | SKIPPED (too short)")
                 continue
 
-# Process multiple frames and do majority vote
+            # Take frames 10–20 (after the initial pluck transient has subsided)
             note_votes = []
             conf_sum = 0.0
             conf_count = 0
-            step = max(len(audio) // 8, 2048)
 
-            for i in range(0, len(audio) - 2048, step):
-                segment = audio[i:i+4096] if i + 4096 <= len(audio) else audio[i:]
+            # Approximate frame size ~512 samples
+            block_size = 512
+            start_sample = 20 * block_size          # Start after ~10 blocks
+            end_sample = start_sample + 10 * block_size            # Take 10 blocks total
+
+            if end_sample > len(audio):
+                end_sample = len(audio)
+
+            step = max((end_sample - start_sample) // 10, block_size)
+
+            for i in range(start_sample, end_sample - 2048, step):
+                segment = audio[i:i + 4096] if i + 4096 <= len(audio) else audio[i:]
                 frame = {'audio': segment.tolist(), 'frame_id': i}
                 features = extractor.process(frame)
                 detected_note, confidence = recognizer.detect_note(features)
