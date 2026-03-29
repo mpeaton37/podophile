@@ -7,7 +7,6 @@ audio_io:
 features:
   sample_rate: 44100
   debug: false
-  # You may want to experiment with these for test accuracy:
   yin_fmin: 65.0
   yin_fmax: 1200.0
   yin_frame_length: 2048
@@ -28,3 +27,12 @@ state_machine:
 
 backing:
   print_interval: 0.5
+
+logging:
+  default: WARNING
+  audio_io: WARNING
+  features: DEBUG
+  estimation: WARNING
+  state_machine: WARNING
+  backing: WARNING
+  recognition: WARNING

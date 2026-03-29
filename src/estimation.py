@@ -2,6 +2,7 @@ import numpy as np
 from typing import Dict, Any
 import yaml
 import os
+from logger import setup_logger
 
 import stateest
 
@@ -16,6 +17,7 @@ class Estimation:
     """
 
     def __init__(self, config=None):
+        self.logger = setup_logger("estimation")
         if config is None:
             config = load_config()
         estimation_cfg = config.get("estimation", {})
@@ -45,7 +47,7 @@ class Estimation:
 
     def _try_load_stateest(self):
         try:
-            print("✅ Loading stateest KalmanFilter (safe 2-state model)...")
+            self.logger.info("Loading stateest KalmanFilter (safe 2-state model)...")
 
             F = np.array([[1.0, 1.0], [0.0, 1.0]])
             Q = np.eye(2) * 0.012
@@ -55,9 +57,9 @@ class Estimation:
 
             self.stateest_instance = stateest.KalmanFilter(F, Q, H, R, B)
             self.stateest_instance.init(np.zeros(2), np.eye(2) * 10.0)
-            print("✅ KalmanFilter initialized successfully")
+            self.logger.info("KalmanFilter initialized successfully")
         except Exception as e:
-            print(f"⚠️ KalmanFilter init failed: {e}")
+            self.logger.warning(f"KalmanFilter init failed: {e}")
             self._fallback_mode = True
 
     def update(self, features: Dict[str, Any]) -> Dict[str, Any]:
@@ -108,6 +110,8 @@ class Estimation:
                 self.state['phase_error'] = 0.01 * np.sin(self.frame_count * 0.13)
 
             except Exception as e:
-                print(f"Kalman update warning: {e}")
+                self.logger.warning(f"Kalman update warning: {e}")
+
+        self.logger.debug(f"Estimation state: frame={self.frame_count}, conf={self.state['confidence']:.3f}, stab={self.state['stability']:.3f}, rms={rms:.4f}")
 
         return self.state

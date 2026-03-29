@@ -22,3 +22,12 @@ state_machine:
 
 backing:
   print_interval: 0.5
+
+logging:
+  default: INFO
+  audio_io: INFO
+  features: INFO
+  estimation: INFO
+  state_machine: INFO
+  backing: INFO
+  recognition: INFO

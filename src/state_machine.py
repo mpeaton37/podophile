@@ -1,5 +1,6 @@
 import yaml
 import os
+from logger import setup_logger
 
 def load_config():
     config_path = os.environ.get("PODO_CONFIG", "config.yaml")
@@ -8,6 +9,7 @@ def load_config():
 
 class StateMachine:
     def __init__(self, config=None):
+        self.logger = setup_logger("state_machine")
         if config is None:
             config = load_config()
         sm_cfg = config.get("state_machine", {})
@@ -56,7 +58,7 @@ class StateMachine:
         elif self.state in ('Locked', 'Playing'):
             if candidate != self.current_candidate and conf > self.confidence_threshold and not is_quiet:
                 self.current_candidate = candidate
-                print(f"[{self.frame_count:3d}] CANDIDATE CHANGE → {candidate}")
+                self.logger.info(f"[{self.frame_count:3d}] CANDIDATE CHANGE → {candidate}")
 
             if not is_quiet and conf > self.hysteresis_low and stab > 0.50:
                 self.state = 'Playing'
@@ -73,7 +75,8 @@ class StateMachine:
                 self.current_candidate = None
 
         if self.state != prev_state:
-            print(f"[{self.frame_count:3d}] {prev_state:10} → {self.state:10} "
+            self.logger.info(f"[{self.frame_count:3d}] {prev_state:10} → {self.state:10} "
                   f"conf={conf:.3f} stab={stab:.3f} rms={rms:.5f} candidate={candidate} {'(quiet)' if is_quiet else ''}")
 
+        self.logger.debug(f"StateMachine state: {self.state}, frame={self.frame_count}, conf={conf:.3f}, stab={stab:.3f}, rms={rms:.4f}")
         return self.state

@@ -6,6 +6,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')
 from notes import NOTE_LIBRARY, filename_to_expected_note_and_freq
 from typing import Dict, Any, Tuple
 from collections import Counter
+from logger import setup_logger
 
 class Recognition:
     """
@@ -14,6 +15,7 @@ class Recognition:
       2. Higher-level hook/riff mapping
     """
     def __init__(self):
+        self.logger = setup_logger("recognition")
         self.note_library = NOTE_LIBRARY
 
         self.hook_library = {
@@ -38,6 +40,7 @@ class Recognition:
         onset = features.get('onset_strength', 0.0)
 
         if rms < 0.005 or pitch < 65.0 or pitch > 1400.0:
+            self.logger.debug(f"Note detection skipped: rms={rms:.4f}, pitch={pitch:.1f}")
             return "None", 0.0
 
         best_note = "None"
@@ -60,8 +63,10 @@ class Recognition:
                     best_note = name
 
         if best_score < 0.52:
+            self.logger.debug(f"No strong note detected: best_score={best_score:.2f}")
             return "None", 0.0
 
+        self.logger.debug(f"Detected note: {best_note} (score={best_score:.2f}, pitch={pitch:.1f})")
         return best_note, best_score
 
     def recognize(self, features: Dict[str, Any]) -> Tuple[str, float]:
@@ -84,6 +89,7 @@ class Recognition:
         if votes >= self.min_confirm:
             for hook, notes in self.hook_library.items():
                 if most_common_note in notes:
+                    self.logger.info(f"Recognized hook: {hook} (note={most_common_note}, votes={votes})")
                     return hook, note_conf
 
         return "None", 0.0

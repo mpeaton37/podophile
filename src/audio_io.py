@@ -4,6 +4,7 @@ from typing import Dict, Any
 from ring_buffer import RingBuffer
 import yaml
 import os
+from logger import setup_logger
 
 def load_config():
     config_path = os.environ.get("PODO_CONFIG", "config.yaml")
@@ -12,6 +13,7 @@ def load_config():
 
 class AudioIO:
     def __init__(self, config=None):
+        self.logger = setup_logger("audio_io")
         if config is None:
             config = load_config()
         audio_cfg = config.get("audio_io", {})
@@ -33,13 +35,13 @@ class AudioIO:
                 callback=self._audio_callback
             )
             self.stream.start()
-            print(f"✅ Real-time audio stream started @ {self.sample_rate} Hz, block size {self.block_size}")
+            self.logger.info(f"Real-time audio stream started @ {self.sample_rate} Hz, block size {self.block_size}")
         except Exception as e:
-            print(f"❌ Failed to start audio stream: {e}")
+            self.logger.error(f"Failed to start audio stream: {e}")
 
     def _audio_callback(self, indata, frames, time_info, status):
         if status:
-            print("Audio callback status:", status)
+            self.logger.warning(f"Audio callback status: {status}")
         self.frame_count += 1
         self.ring_buffer.write(indata.flatten())
 
@@ -59,6 +61,8 @@ class AudioIO:
         peak = float(np.max(np.abs(audio_data)))
         onset_strength = min(1.0, rms * 12.0)
 
+        self.logger.debug(f"Read audio frame {self.frame_count}: rms={rms:.4f}, peak={peak:.4f}, onset_strength={onset_strength:.4f}")
+
         return {
             'audio': audio_data.tolist(),
             'frame_id': self.frame_count,
@@ -75,4 +79,4 @@ class AudioIO:
             self.stream.stop()
             self.stream.close()
             self.stream = None
-            print("🛑 Audio stream stopped")
+            self.logger.info("Audio stream stopped")

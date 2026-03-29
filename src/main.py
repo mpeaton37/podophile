@@ -8,6 +8,7 @@ from estimation import Estimation
 from state_machine import StateMachine
 from backing import Backing
 import time
+from logger import setup_logger
 
 def load_config():
     config_path = os.environ.get("PODO_CONFIG", "config.yaml")
@@ -15,7 +16,8 @@ def load_config():
         return yaml.safe_load(f)
 
 def main():
-    print("Podophile Prototype - Real Audio Mode with Rate Control\n")
+    logger = setup_logger("main")
+    logger.info("Podophile Prototype - Real Audio Mode with Rate Control\n")
 
     config = load_config()
 
@@ -31,7 +33,7 @@ def main():
 
     try:
         audio_io.start()
-        print("Listening... Play your guitar! (Ctrl+C to stop)\n")
+        logger.info("Listening... Play your guitar! (Ctrl+C to stop)\n")
 
         while True:
             current_time = time.time()
@@ -54,7 +56,7 @@ def main():
             time.sleep(0.001)
 
     except KeyboardInterrupt:
-        print("\n\nStopping Podophile...")
+        logger.info("\n\nStopping Podophile...")
     finally:
         audio_io.stop()
 

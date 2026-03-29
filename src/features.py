@@ -3,6 +3,7 @@ import librosa
 from typing import Dict, Any
 import yaml
 import os
+from logger import setup_logger
 
 def load_config():
     config_path = os.environ.get("PODO_CONFIG", "config.yaml")
@@ -15,6 +16,7 @@ class FeatureExtractor:
     Processes the full clip for dataset files (sustained notes).
     """
     def __init__(self, config=None):
+        self.logger = setup_logger("features")
         if config is None:
             config = load_config()
         features_cfg = config.get("features", {})
@@ -36,6 +38,7 @@ class FeatureExtractor:
         audio = np.array(audio_frame['audio'], dtype=np.float32)
 
         if len(audio) < 512:
+            self.logger.warning(f"Audio frame {frame_id} too short for feature extraction.")
             return {'pitch': 0.0, 'pitch_confidence': 0.0, 'rms': 0.0, 'onset_strength': 0.0, 'frame_id': frame_id}
 
         rms = float(np.sqrt(np.mean(audio ** 2)))
@@ -62,12 +65,14 @@ class FeatureExtractor:
                 energy_factor = min(rms * 12, 1.0)
                 pitch_confidence = float(0.65 * consistency + 0.35 * energy_factor)
 
-        except Exception:
+        except Exception as e:
+            self.logger.error(f"Error in YIN pitch extraction: {e}")
             raw_pitch = 0.0
             pitch_confidence = 0.0
 
-        if self.debug and self.frame_count % 10 == 0:
-            print(f"DEBUG [{frame_id}] pitch={raw_pitch:.1f} Hz  rms={rms:.4f}  conf={pitch_confidence:.2f}")
+        if self.debug or self.logger.isEnabledFor(10):  # 10 == DEBUG
+            if self.frame_count % 10 == 0:
+                self.logger.debug(f"[{frame_id}] pitch={raw_pitch:.1f} Hz  rms={rms:.4f}  conf={pitch_confidence:.2f}")
 
         return {
             'pitch': float(raw_pitch),
