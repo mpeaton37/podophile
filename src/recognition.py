@@ -1,68 +1,21 @@
-import numpy as np
+# src/recognition.py
+import sys
+import os
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+
+from notes import NOTE_LIBRARY, filename_to_expected_note_and_freq
 from typing import Dict, Any, Tuple
 from collections import Counter
 
 class Recognition:
     """
     Two-layer recognizer:
-      1. Comprehensive individual note detection (E2 to E6)
+      1. Individual note detection (uses notes.py)
       2. Higher-level hook/riff mapping
     """
     def __init__(self):
-        # Layer 1: Full guitar note detection (used by test_guitar_notes.py)
-        self.note_library = {
-            'E2':  {'center': 82.41, 'tolerance': 6.0},
-            'F2':  {'center': 87.31, 'tolerance': 6.0},
-            'F#2': {'center': 92.50, 'tolerance': 6.0},
-            'G2':  {'center': 98.00, 'tolerance': 6.5},
-            'G#2': {'center': 103.83, 'tolerance': 6.5},
-            'A2':  {'center': 110.00, 'tolerance': 7.0},
-            'A#2': {'center': 116.54, 'tolerance': 7.0},
-            'B2':  {'center': 123.47, 'tolerance': 7.0},
-            'C3':  {'center': 130.81, 'tolerance': 7.5},
-            'C#3': {'center': 138.59, 'tolerance': 7.5},
-            'D3':  {'center': 146.83, 'tolerance': 8.0},
-            'D#3': {'center': 155.56, 'tolerance': 8.0},
-            'E3':  {'center': 164.81, 'tolerance': 8.5},
-            'F3':  {'center': 174.61, 'tolerance': 8.5},
-            'F#3': {'center': 185.00, 'tolerance': 9.0},
-            'G3':  {'center': 196.00, 'tolerance': 9.0},
-            'G#3': {'center': 207.65, 'tolerance': 9.5},
-            'A3':  {'center': 220.00, 'tolerance': 9.5},
-            'A#3': {'center': 233.08, 'tolerance': 10.0},
-            'B3':  {'center': 246.94, 'tolerance': 10.0},
-            'C4':  {'center': 261.63, 'tolerance': 10.5},
-            'C#4': {'center': 277.18, 'tolerance': 11.0},
-            'D4':  {'center': 293.66, 'tolerance': 11.0},
-            'D#4': {'center': 311.13, 'tolerance': 11.5},
-            'E4':  {'center': 329.63, 'tolerance': 12.0},
-            'F4':  {'center': 349.23, 'tolerance': 12.0},
-            'F#4': {'center': 369.99, 'tolerance': 13.0},
-            'G4':  {'center': 392.00, 'tolerance': 13.0},
-            'G#4': {'center': 415.30, 'tolerance': 14.0},
-            'A4':  {'center': 440.00, 'tolerance': 14.0},
-            'A#4': {'center': 466.16, 'tolerance': 15.0},
-            'B4':  {'center': 493.88, 'tolerance': 15.0},
-            'C5':  {'center': 523.25, 'tolerance': 16.0},
-            'C#5': {'center': 554.37, 'tolerance': 16.0},
-            'D5':  {'center': 587.33, 'tolerance': 17.0},
-            'D#5': {'center': 622.25, 'tolerance': 17.0},
-            'E5':  {'center': 659.25, 'tolerance': 18.0},
-            'F5':  {'center': 698.46, 'tolerance': 18.0},
-            'F#5': {'center': 739.99, 'tolerance': 19.0},
-            'G5':  {'center': 783.99, 'tolerance': 19.0},
-            'G#5': {'center': 830.61, 'tolerance': 20.0},
-            'A5':  {'center': 880.00, 'tolerance': 20.0},
-            'A#5': {'center': 932.33, 'tolerance': 21.0},
-            'B5':  {'center': 987.77, 'tolerance': 21.0},
-            'C6':  {'center': 1046.50, 'tolerance': 22.0},
-            'C#6': {'center': 1108.73, 'tolerance': 22.0},
-            'D6':  {'center': 1174.66, 'tolerance': 23.0},
-            'D#6': {'center': 1244.51, 'tolerance': 23.0},
-            'E6':  {'center': 1318.51, 'tolerance': 24.0},
-        }
+        self.note_library = NOTE_LIBRARY
 
-        # Layer 2: Hook / riff mapping
         self.hook_library = {
             'LowE_riff': ['E2'],
             'A_section': ['A2'],
@@ -75,7 +28,6 @@ class Recognition:
         self.min_confirm = 5
 
     def reset(self):
-        """Clear history for independent test runs."""
         self.recent_notes.clear()
 
     def detect_note(self, features: Dict[str, Any]) -> Tuple[str, float]:
@@ -103,13 +55,11 @@ class Recognition:
                          0.07 * onset +
                          0.03 * min(rms * 12, 1.0))
 
-                
                 if score > best_score:
                     best_score = score
                     best_note = name
-        min_threshold = 0.72 if pitch > 300 else 0.520
 
-        if best_score < min_threshold:
+        if best_score < 0.52:
             return "None", 0.0
 
         return best_note, best_score
