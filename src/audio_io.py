@@ -2,14 +2,24 @@ import sounddevice as sd
 import numpy as np
 from typing import Dict, Any
 from ring_buffer import RingBuffer
+import yaml
+import os
+
+def load_config():
+    config_path = os.environ.get("PODO_CONFIG", "config.yaml")
+    with open(config_path, "r") as f:
+        return yaml.safe_load(f)
 
 class AudioIO:
-    def __init__(self, sample_rate: int = 44100, block_size: int = 512, device: int | None = None):
-        self.sample_rate = sample_rate
-        self.block_size = block_size
-        self.device = device
+    def __init__(self, config=None):
+        if config is None:
+            config = load_config()
+        audio_cfg = config.get("audio_io", {})
+        self.sample_rate = audio_cfg.get("sample_rate", 44100)
+        self.block_size = audio_cfg.get("block_size", 512)
+        self.device = audio_cfg.get("device", None)
         self.frame_count = 0
-        self.ring_buffer = RingBuffer(max_size=32)
+        self.ring_buffer = RingBuffer(max_size=audio_cfg.get("ring_buffer_size", 32))
         self.stream = None
 
     def start(self):

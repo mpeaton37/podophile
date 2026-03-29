@@ -1,10 +1,20 @@
 import time
+import yaml
+import os
+
+def load_config():
+    config_path = os.environ.get("PODO_CONFIG", "config.yaml")
+    with open(config_path, "r") as f:
+        return yaml.safe_load(f)
 
 class Backing:
-    def __init__(self):
+    def __init__(self, config=None):
+        if config is None:
+            config = load_config()
+        backing_cfg = config.get("backing", {})
         self.last_state = None
         self.last_print_time = 0.0
-        self.print_interval = 0.5   # seconds between status updates when Playing
+        self.print_interval = backing_cfg.get("print_interval", 0.5)   # seconds between status updates when Playing
 
     def generate(self, state: str, estimation_state: dict | None = None):
         """Generate or sync backing track based on system state."""

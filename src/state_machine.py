@@ -1,18 +1,27 @@
+import yaml
+import os
+
+def load_config():
+    config_path = os.environ.get("PODO_CONFIG", "config.yaml")
+    with open(config_path, "r") as f:
+        return yaml.safe_load(f)
+
 class StateMachine:
-    def __init__(self):
+    def __init__(self, config=None):
+        if config is None:
+            config = load_config()
+        sm_cfg = config.get("state_machine", {})
         self.state = 'Idle'
         self.frame_count = 0
         self.candidate_frames = 0
         self.playing_frames = 0
         self.current_candidate = None
 
-        self.confidence_threshold = 0.65
-        self.hysteresis_low = 0.48
-        self.stability_threshold = 0.55
-        self.min_candidate_frames = 6
-
-        # Energy gate
-        self.min_rms = 0.008     # lowered a bit for your recording
+        self.confidence_threshold = sm_cfg.get("confidence_threshold", 0.65)
+        self.hysteresis_low = sm_cfg.get("hysteresis_low", 0.48)
+        self.stability_threshold = sm_cfg.get("stability_threshold", 0.55)
+        self.min_candidate_frames = sm_cfg.get("min_candidate_frames", 6)
+        self.min_rms = sm_cfg.get("min_rms", 0.008)
 
     def transition(self, estimation_state: dict) -> str:
         self.frame_count += 1

@@ -1,20 +1,30 @@
 import numpy as np
 from typing import Dict, Any
+import yaml
+import os
 
 import stateest
+
+def load_config():
+    config_path = os.environ.get("PODO_CONFIG", "config.yaml")
+    with open(config_path, "r") as f:
+        return yaml.safe_load(f)
 
 class Estimation:
     """
     Podophile Estimation Module - Clean signature, always returns dict
     """
 
-    def __init__(self, use_stateest: bool = True, fps: float = 100.0, simulate: bool = False):
-        self.use_stateest = use_stateest
+    def __init__(self, config=None):
+        if config is None:
+            config = load_config()
+        estimation_cfg = config.get("estimation", {})
+        self.use_stateest = estimation_cfg.get("use_stateest", True)
         self.stateest_instance = None
         self._fallback_mode = False
-        self.fps = fps
-        self.dt = 1.0 / fps
-        self.simulate = simulate
+        self.fps = estimation_cfg.get("fps", 100.0)
+        self.dt = 1.0 / self.fps
+        self.simulate = estimation_cfg.get("simulate", False)
         self.sim_frame = 0
         self.frame_count = 0
 
@@ -30,7 +40,7 @@ class Estimation:
             'onset_strength': 0.0,
         }
 
-        if use_stateest:
+        if self.use_stateest:
             self._try_load_stateest()
 
     def _try_load_stateest(self):

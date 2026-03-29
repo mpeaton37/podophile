@@ -1,3 +1,6 @@
+import yaml
+import os
+
 from audio_io import AudioIO
 from features import FeatureExtractor
 from recognition import Recognition
@@ -6,18 +9,25 @@ from state_machine import StateMachine
 from backing import Backing
 import time
 
+def load_config():
+    config_path = os.environ.get("PODO_CONFIG", "config.yaml")
+    with open(config_path, "r") as f:
+        return yaml.safe_load(f)
+
 def main():
     print("Podophile Prototype - Real Audio Mode with Rate Control\n")
 
-    audio_io = AudioIO(sample_rate=44100, block_size=512, device=0)   # Set to 0 for Scarlett
-    feature_extractor = FeatureExtractor()
+    config = load_config()
+
+    audio_io = AudioIO(config)
+    feature_extractor = FeatureExtractor(config)
     recognition = Recognition()
-    estimation = Estimation(use_stateest=True, simulate=False)
-    state_machine = StateMachine()
-    backing = Backing()
+    estimation = Estimation(config)
+    state_machine = StateMachine(config)
+    backing = Backing(config)
 
     last_process_time = time.time()
-    target_block_duration = 512 / 44100.0   # seconds per block
+    target_block_duration = config.get("audio_io", {}).get("block_size", 512) / config.get("audio_io", {}).get("sample_rate", 44100)
 
     try:
         audio_io.start()
@@ -33,7 +43,7 @@ def main():
                 features = feature_extractor.process(audio_frame)
                 rec_result = recognition.recognize(features)
 
-                est_state = estimation.update(rec_result, features)
+                est_state = estimation.update(features)
                 current_state = state_machine.transition(est_state)
 
                 backing.generate(current_state, est_state)

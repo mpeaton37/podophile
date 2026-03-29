@@ -1,0 +1,24 @@
+audio_io:
+  sample_rate: 44100
+  block_size: 512
+  device: 0
+  ring_buffer_size: 32
+
+features:
+  sample_rate: 44100
+  debug: false
+
+estimation:
+  use_stateest: true
+  fps: 100.0
+  simulate: false
+
+state_machine:
+  confidence_threshold: 0.65
+  hysteresis_low: 0.48
+  stability_threshold: 0.55
+  min_candidate_frames: 6
+  min_rms: 0.008
+
+backing:
+  print_interval: 0.5
