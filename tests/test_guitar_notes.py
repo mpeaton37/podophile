@@ -4,6 +4,7 @@ import numpy as np
 import soundfile as sf
 import sys
 from collections import Counter
+import yaml
 
 # Add src to path so we can import cleanly
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'src')))
@@ -11,6 +12,11 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..',
 from features import FeatureExtractor
 from recognition import Recognition
 from notes import filename_to_expected_note_and_freq
+
+def load_test_config():
+    config_path = os.environ.get("PODO_TEST_CONFIG", "config.test.yaml")
+    with open(config_path, "r") as f:
+        return yaml.safe_load(f)
 
 def test_guitar_notes():
     print("Podophile Guitar Individual Note Detection Test")
@@ -20,9 +26,11 @@ def test_guitar_notes():
     if not os.path.exists(dataset_dir):
         print(f"❌ Dataset not found at {dataset_dir}")
         return
-    
+
+    # Load test config and pass to FeatureExtractor
+    config = load_test_config()
     recognizer = Recognition()
-    extractor = FeatureExtractor(sample_rate=44100, debug=False)
+    extractor = FeatureExtractor(config=config)
     
     files = sorted([f for f in os.listdir(dataset_dir) if f.endswith('.wav')])
     
@@ -32,7 +40,7 @@ def test_guitar_notes():
     
     print(f"Testing first 80 files (frames 20-30 majority vote)...\n")
     count= 0 
-    for filename in files#[114:171]:#[f for f in files if f.startswith('D4')]:
+    for filename in files:
         filepath = os.path.join(dataset_dir, filename)
         count = count+1 
         try:
@@ -61,7 +69,6 @@ def test_guitar_notes():
             for i in range(start_sample, end_sample - 2048, step):
                 segment = audio[i:i + 4096] if i + 4096 <= len(audio) else audio[i:]
                 frame = {'audio': segment.tolist(), 'frame_id': i}
-                #print(count)
                 features = extractor.process(frame)
 
                 detected_note, confidence = recognizer.detect_note(features)

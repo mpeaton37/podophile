@@ -20,6 +20,12 @@ class FeatureExtractor:
         features_cfg = config.get("features", {})
         self.sample_rate = features_cfg.get("sample_rate", 44100)
         self.debug = features_cfg.get("debug", False)
+        # Allow test config to override YIN params
+        self.yin_fmin = features_cfg.get("yin_fmin", 65.0)
+        self.yin_fmax = features_cfg.get("yin_fmax", 1200.0)
+        self.yin_frame_length = features_cfg.get("yin_frame_length", 2048)
+        self.yin_hop_length = features_cfg.get("yin_hop_length", 512)
+        self.yin_trough_threshold = features_cfg.get("yin_trough_threshold", 0.08)
         self.frame_count = 0
 
     def process(self, audio_frame: Dict[str, Any]) -> Dict[str, Any]:
@@ -38,15 +44,15 @@ class FeatureExtractor:
         try:
             f0 = librosa.yin(
                 y=audio,
-                fmin=65.0,
-                fmax=1200.0,
+                fmin=self.yin_fmin,
+                fmax=self.yin_fmax,
                 sr=self.sample_rate,
-                frame_length=2048,
-                hop_length=512,
-                trough_threshold=0.08
+                frame_length=self.yin_frame_length,
+                hop_length=self.yin_hop_length,
+                trough_threshold=self.yin_trough_threshold
             )
 
-            valid_f0 = f0[(f0 > 65) & (f0 < 1000)]
+            valid_f0 = f0[(f0 > self.yin_fmin) & (f0 < self.yin_fmax)]
             raw_pitch = float(np.median(valid_f0)) if len(valid_f0) > 4 else 0.0
 
             # Simple confidence based on consistency and energy
