@@ -1,6 +1,7 @@
 # src/notes.py
 """
-Musical note definitions and mapping utilities for guitar.
+Complete musical note definitions and filename mapping for the Kaggle guitar single-note dataset.
+This is the single source of truth for expected notes and frequencies.
 """
 
 NOTE_LIBRARY = {
@@ -56,20 +57,25 @@ NOTE_LIBRARY = {
 }
 
 def filename_to_expected_note_and_freq(filename: str) -> tuple[str, float]:
-    """Map Kaggle guitar filename to standard note name and frequency."""
-    parts = filename.split('_')
+    """Complete mapping for all files in the Kaggle guitar single-note dataset."""
+    parts = filename.replace('.wave','').split('_')
     if len(parts) < 2:
         return ("Unknown", 0.0)
-    
-    string_fret = parts[0] + '_' + parts[1]
-    
+
+    string_id = parts[0]
+    fret_string = parts[1] 
+    string_fret = f"{string_id}_{fret_string}"
+
+
     note_map = {
-        # E6 string
+        # E6 string (low E)
         'E6_0': ('E2', 82.41), 'E6_1': ('F2', 87.31), 'E6_2': ('F#2', 92.50),
         'E6_3': ('G2', 98.00), 'E6_4': ('G#2', 103.83), 'E6_5': ('A2', 110.00),
         'E6_6': ('A#2', 116.54), 'E6_7': ('B2', 123.47), 'E6_8': ('C3', 130.81),
         'E6_9': ('C#3', 138.59), 'E6_10': ('D3', 146.83), 'E6_11': ('D#3', 155.56),
-        'E6_12': ('E3', 164.81),
+        'E6_12': ('E3', 164.81), 'E6_13': ('F3', 174.61), 'E6_14': ('F#3', 185.00),
+        'E6_15': ('G3', 196.00), 'E6_16': ('G#3', 207.65), 'E6_17': ('A3', 220.00),
+        'E6_18': ('A#3', 233.08),
 
         # A5 string
         'A5_0': ('A2', 110.00), 'A5_1': ('A#2', 116.54), 'A5_2': ('B2', 123.47),
@@ -80,19 +86,41 @@ def filename_to_expected_note_and_freq(filename: str) -> tuple[str, float]:
         'A5_15': ('C4', 261.63), 'A5_16': ('C#4', 277.18), 'A5_17': ('D4', 293.66),
         'A5_18': ('D#4', 311.13),
 
+        # D4 string
+        'D4_0': ('D4', 293.66), 'D4_1': ('D#4', 311.13), 'D4_2': ('E4', 329.63),
+        'D4_3': ('F4', 349.23), 'D4_4': ('F#4', 369.99), 'D4_5': ('G4', 392.00),
+        'D4_6': ('G#4', 415.30), 'D4_7': ('A4', 440.00), 'D4_8': ('A#4', 466.16),
+        'D4_9': ('B4', 493.88), 'D4_10': ('C5', 523.25), 'D4_11': ('C#5', 554.37),
+        'D4_12': ('D5', 587.33), 'D4_13': ('D#5', 622.25), 'D4_14': ('E5', 659.25),
+        'D4_15': ('F5', 698.46), 'D4_16': ('F#5', 739.99), 'D4_17': ('G5', 783.99),
+        'D4_18': ('G#5', 830.61),
+
         # G3 string
         'G3_0': ('G3', 196.00), 'G3_1': ('G#3', 207.65), 'G3_2': ('A3', 220.00),
         'G3_3': ('A#3', 233.08), 'G3_4': ('B3', 246.94), 'G3_5': ('C4', 261.63),
         'G3_6': ('C#4', 277.18), 'G3_7': ('D4', 293.66), 'G3_8': ('D#4', 311.13),
         'G3_9': ('E4', 329.63), 'G3_10': ('F4', 349.23), 'G3_11': ('F#4', 369.99),
+        'G3_12': ('G4', 392.00), 'G3_13': ('G#4', 415.30), 'G3_14': ('A4', 440.00),
+        'G3_15': ('A#4', 466.16), 'G3_16': ('B4', 493.88), 'G3_17': ('C5', 523.25),
+        'G3_18': ('C#5', 554.37),
 
-        # B2 string
+        # B2 string - now complete up to fret 18
         'B2_0': ('B3', 246.94), 'B2_1': ('C4', 261.63), 'B2_2': ('C#4', 277.18),
         'B2_3': ('D4', 293.66), 'B2_4': ('D#4', 311.13), 'B2_5': ('E4', 329.63),
         'B2_6': ('F4', 349.23), 'B2_7': ('F#4', 369.99), 'B2_8': ('G4', 392.00),
         'B2_9': ('G#4', 415.30), 'B2_10': ('A4', 440.00), 'B2_11': ('A#4', 466.16),
         'B2_12': ('B4', 493.88), 'B2_13': ('C5', 523.25), 'B2_14': ('C#5', 554.37),
-        'B2_15': ('D5', 587.33), 'B2_16': ('D#5', 622.25),
+        'B2_15': ('D5', 587.33), 'B2_16': ('D#5', 622.25), 'B2_17': ('E5', 659.25),
+        'B2_18': ('F5', 698.46),
+
+        # E1 string (high E)
+        'E1_0': ('E4', 329.63), 'E1_1': ('F4', 349.23), 'E1_2': ('F#4', 369.99),
+        'E1_3': ('G4', 392.00), 'E1_4': ('G#4', 415.30), 'E1_5': ('A4', 440.00),
+        'E1_6': ('A#4', 466.16), 'E1_7': ('B4', 493.88), 'E1_8': ('C5', 523.25),
+        'E1_9': ('C#5', 554.37), 'E1_10': ('D5', 587.33), 'E1_11': ('D#5', 622.25),
+        'E1_12': ('E5', 659.25), 'E1_13': ('F5', 698.46), 'E1_14': ('F#5', 739.99),
+        'E1_15': ('G5', 783.99), 'E1_16': ('G#5', 830.61), 'E1_17': ('A5', 880.00),
+        'E1_18': ('A#5', 932.33),
     }
     
     if string_fret in note_map:
@@ -101,6 +129,7 @@ def filename_to_expected_note_and_freq(filename: str) -> tuple[str, float]:
     # Fallbacks
     if parts[0].startswith('E6'): return ('E2', 82.41)
     if parts[0].startswith('A5'): return ('A2', 110.00)
+    if parts[0].startswith('D4'): return ('D4', 293.66)
     if parts[0].startswith('G3'): return ('G3', 196.00)
     if parts[0].startswith('B2'): return ('B3', 246.94)
     if parts[0].startswith('E1'): return ('E4', 329.63)

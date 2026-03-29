@@ -31,10 +31,10 @@ def test_guitar_notes():
     results = []
     
     print(f"Testing first 80 files (frames 20-30 majority vote)...\n")
-    
-    for filename in files[:80]:
+    count= 0 
+    for filename in files#[114:171]:#[f for f in files if f.startswith('D4')]:
         filepath = os.path.join(dataset_dir, filename)
-        
+        count = count+1 
         try:
             audio, sr = sf.read(filepath)
             if audio.ndim > 1:
@@ -50,7 +50,7 @@ def test_guitar_notes():
             conf_count = 0
 
             block_size = 512
-            start_sample = 20 * block_size
+            start_sample = 30 * block_size
             end_sample = start_sample + 10 * block_size
 
             if end_sample > len(audio):
@@ -61,7 +61,9 @@ def test_guitar_notes():
             for i in range(start_sample, end_sample - 2048, step):
                 segment = audio[i:i + 4096] if i + 4096 <= len(audio) else audio[i:]
                 frame = {'audio': segment.tolist(), 'frame_id': i}
+                #print(count)
                 features = extractor.process(frame)
+
                 detected_note, confidence = recognizer.detect_note(features)
                 
                 if detected_note != "None" and confidence > 0.3:
@@ -88,7 +90,7 @@ def test_guitar_notes():
             total += 1
 
             results.append(
-                f"{filename:14} | exp {expected_note:4} ({expected_freq:5.1f} Hz) "
+                f"{count}-{filename:14} | exp {expected_note:4} ({expected_freq:5.1f} Hz) "
                 f"→ det {most_common_note:6} (conf={final_conf:.2f}) {status}"
             )
 
@@ -100,7 +102,7 @@ def test_guitar_notes():
     print("\n" + "="*95)
     print(f"Summary: {good_count}/{total} notes detected accurately")
     print(f"Success rate: {100 * good_count / total:.1f}%")
-    print("\nUsing frames 20-30 (10 blocks) majority vote — after transient.")
+    print(f"\nUsing frames {start_sample/block_size} - {end_sample/block_size}  majority vote — after transient.")
 
 if __name__ == "__main__":
     test_guitar_notes()
