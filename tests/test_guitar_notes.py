@@ -14,7 +14,8 @@ from recognition import Recognition
 from notes import filename_to_expected_note_and_freq
 
 def load_test_config():
-    config_path = os.environ.get("PODO_TEST_CONFIG", "config.test.yaml")
+    # Always reference config.test.yaml for this test
+    config_path = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'config.test.yaml'))
     with open(config_path, "r") as f:
         return yaml.safe_load(f)
 
