@@ -1,15 +1,25 @@
 import numpy as np
 import librosa
 from typing import Dict, Any
+import yaml
+import os
+
+def load_config():
+    config_path = os.environ.get("PODO_CONFIG", "config.yaml")
+    with open(config_path, "r") as f:
+        return yaml.safe_load(f)
 
 class FeatureExtractor:
     """
     Clean YIN-based extractor for guitar single notes.
     Processes the full clip for dataset files (sustained notes).
     """
-    def __init__(self, sample_rate: int = 44100, debug: bool = False):
-        self.sample_rate = sample_rate
-        self.debug = debug
+    def __init__(self, config=None):
+        if config is None:
+            config = load_config()
+        features_cfg = config.get("features", {})
+        self.sample_rate = features_cfg.get("sample_rate", 44100)
+        self.debug = features_cfg.get("debug", False)
         self.frame_count = 0
 
     def process(self, audio_frame: Dict[str, Any]) -> Dict[str, Any]:
