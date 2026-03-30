@@ -1,0 +1,33 @@
+# hooks.yaml - Hook definitions using simple ABC-style notation
+# Key = note + duration (e.g. E4 = half note, E8 = whole note with L:1/8 default)
+
+hooks:
+  LowE_riff:
+    - notation: "E4"           # half note (~2 beats) - subtle/sustained trigger
+      backing_file: "low_e_half_stab.wav"
+      target_tempo: 120
+      description: "Low E half note - punchy backing"
+
+    - notation: "E8"           # whole note (~4 beats) - strong intention
+      backing_file: "low_e_full_sustain.wav"
+      target_tempo: 120
+      description: "Low E whole note - atmospheric sustain"
+
+  A_section:
+    - notation: "A2"           # quarter note (~1 beat)
+      backing_file: "a_quarter_stab.wav"
+      target_tempo: 110
+      description: "A quarter note stab"
+
+    - notation: "A4"           # half note
+      backing_file: "a_half_backing.wav"
+      target_tempo: 110
+      description: "A half note melodic backing"
+
+  G_power:
+    - notation: "G4"
+      backing_file: "g_power_half.wav"
+      target_tempo: 128
+      description: "G power chord half note"
+
+# Future: we can add melodic sequences here like "E2 G2 A2"

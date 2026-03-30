@@ -1,0 +1,46 @@
+[project]
+name = "podophile"
+version = "0.1.0"
+description = "Real-time AI-powered guitar performance tool"
+requires-python = ">=3.11"
+readme = "README.md"
+license = {text = "MIT"}
+
+authors = [
+    {name = "mpeaton"}
+]
+
+# Core runtime dependencies (minimal)
+dependencies = [
+    "numpy",
+    "sounddevice",
+    "librosa",
+    "PyYAML",
+    "soundfile",
+]
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "pytest-cov",
+    "ruff",           # Fast linter/formatter
+]
+
+# Optional groups for different features
+audio = [
+    "scipy",
+]
+
+# Future groups (uncomment when needed)
+# ml = [
+#     "torch",
+# ]
+# effects = [
+#     "pedalboard",
+# ]
+
+[tool.uv]
+managed = true
+dev-dependencies = ["pytest", "ruff"]
+
+[tool.uv.sources]
