@@ -37,6 +37,23 @@ python -m pytest tests/ -v
 # Run the main application
 python src/main.py
 
+## Native Library Integration (stateest.so)
+
+We are currently using a compiled `stateest.so` (Kalman filter) via pybind11.
+
+Current status:
+- Loaded successfully in `src/estimation.py`
+- Used for confidence smoothing and basic state estimation
+- Working, but integration is somewhat fragile and not fully documented
+
+Future improvement path (when ready):
+1. Create a proper Python wrapper (`src/stateest/__init__.py`)
+2. Add version checking and graceful fallback
+3. Move Kalman initialization into a dedicated class
+4. Document exact build steps (CMake + pybind11)
+
+For now: Do not touch unless it's breaking. "If it ain't broke, don't fix it."
+
 ## Current Status
 
 - Notation parser with ABC-inspired syntax (E4 = half note, E8 = whole note)
