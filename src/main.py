@@ -34,7 +34,7 @@ def main():
 
     audio_io = AudioIO(config)
     audio_io.device = 8
-    print(f"🎤 Forcing audio input device: {audio_io.device} (JackTrip)")
+#    print(f"🎤 Forcing audio input device: {audio_io.device} (JackTrip)")
     feature_extractor = FeatureExtractor(config)
     recognition = Recognition()
     estimation = Estimation(config)
@@ -56,9 +56,10 @@ def main():
             if elapsed >= target_block_duration * 0.9:
                 audio_frame = audio_io.read()
                 features = feature_extractor.process(audio_frame)
+                features = feature_extractor.process(audio_frame)
                 
                 # === QUICK RMS DEBUG ===
-                print(f"RMS: {features.get('rms', 0):.5f} | Pitch: {features.get('pitch', 0):.1f} Hz | Conf: {features.get('pitch_confidence', 0):.3f}")
+  #              print(f"RMS: {features.get('rms', 0):.5f} | Pitch: {features.get('pitch', 0):.1f} Hz | Conf: {features.get('pitch_confidence', 0):.3f}")
                 
                 rec_result = recognition.recognize(features)
                 rec_result = recognition.recognize(features)

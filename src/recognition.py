@@ -1,21 +1,44 @@
 # src/recognition.py
+# src/recognition.py
 import sys
 import os
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
-from notes import NOTE_LIBRARY, filename_to_expected_note_and_freq
+from notes import NOTE_LIBRARY
 from typing import Dict, Any, Tuple
 from collections import Counter
-from logger import setup_logger
+import yaml
+
+
+def load_config():
+    config_path = os.environ.get("PODO_CONFIG")
+    if not config_path or not os.path.exists(config_path):
+        config_path = os.path.join(os.path.dirname(__file__), "..", "config", "config.yaml")
+    if not os.path.exists(config_path):
+        config_path = "config/config.yaml"
+    
+    with open(config_path, "r") as f:
+        return yaml.safe_load(f)
+
 
 class Recognition:
     """
-    Two-layer recognizer:
-      1. Individual note detection (uses notes.py)
-      2. Higher-level hook/riff mapping
+    Configurable note/hook recognizer.
+    Supports different modes (currently 'voting').
     """
-    def __init__(self):
-        self.logger = setup_logger("recognition")
+    def __init__(self, config=None):
+        if config is None:
+            config = load_config()
+        
+        rec_cfg = config.get("recognition", {})
+        
+        self.mode = rec_cfg.get("mode", "voting")
+        self.history_length = rec_cfg.get("history_length", 12)
+        self.min_confirm = rec_cfg.get("min_confirm", 5)
+        self.low_note_min_confirm = rec_cfg.get("low_note_min_confirm", 6)
+        self.min_score_threshold = rec_cfg.get("min_score_threshold", 0.48)
+        self.debug = rec_cfg.get("debug", False)
+
         self.note_library = NOTE_LIBRARY
 
         self.hook_library = {
@@ -26,11 +49,6 @@ class Recognition:
         }
 
         self.recent_notes = []
-        self.history_length = 12
-        self.min_confirm = 5
-
-    def reset(self):
-        self.recent_notes.clear()
 
     def detect_note(self, features: Dict[str, Any]) -> Tuple[str, float]:
         """Return best individual note name + confidence."""
@@ -39,8 +57,7 @@ class Recognition:
         rms = features.get('rms', 0.0)
         onset = features.get('onset_strength', 0.0)
 
-        if rms < 0.005 or pitch < 65.0 or pitch > 1400.0:
-            self.logger.debug(f"Note detection skipped: rms={rms:.4f}, pitch={pitch:.1f}")
+        if rms < 0.005 or pitch < 50.0 or pitch > 1400.0:
             return "None", 0.0
 
         best_note = "None"
@@ -62,15 +79,21 @@ class Recognition:
                     best_score = score
                     best_note = name
 
-        if best_score < 0.52:
-            self.logger.debug(f"No strong note detected: best_score={best_score:.2f}")
+        if best_score < self.min_score_threshold:
             return "None", 0.0
 
-        self.logger.debug(f"Detected note: {best_note} (score={best_score:.2f}, pitch={pitch:.1f})")
         return best_note, best_score
 
     def recognize(self, features: Dict[str, Any]) -> Tuple[str, float]:
-        """Return hook name for backing triggers."""
+        """Main recognition entry point — dispatches by mode."""
+        if self.mode == "voting":
+            return self._recognize_voting(features)
+        else:
+            # Future modes can be added here
+            self.logger.warning(f"Unknown recognition mode: {self.mode}")
+            return "None", 0.0
+
+    def _recognize_voting(self, features: Dict[str, Any]) -> Tuple[str, float]:
         note, note_conf = self.detect_note(features)
 
         if note == "None":
@@ -80,16 +103,21 @@ class Recognition:
         if len(self.recent_notes) > self.history_length:
             self.recent_notes.pop(0)
 
-        if len(self.recent_notes) < self.min_confirm:
+        if len(self.recent_notes) < 4:
             return "None", 0.0
 
         count = Counter(self.recent_notes)
         most_common_note, votes = count.most_common(1)[0]
 
-        if votes >= self.min_confirm:
+        # Pitch-range aware voting
+        if most_common_note == 'E2':
+            required_votes = self.low_note_min_confirm
+        else:
+            required_votes = self.min_confirm
+
+        if votes >= required_votes:
             for hook, notes in self.hook_library.items():
                 if most_common_note in notes:
-                    self.logger.info(f"Recognized hook: {hook} (note={most_common_note}, votes={votes})")
                     return hook, note_conf
 
         return "None", 0.0

@@ -31,8 +31,13 @@ class StateMachine:
         self.thic_midi = thic_midi
         self.thic_enabled = thic_cfg.get("enabled", False)
 
+        self.min_note_hold_frames = sm_cfg.get("min_note_hold_frames", 4)
+        self.half_step_hold_frames = sm_cfg.get("half_step_hold_frames", 2)
+        self.low_note_min_conf = sm_cfg.get("low_note_min_conf", 0.48)
+        self.normal_min_conf = sm_cfg.get("normal_min_conf", 0.50)
+        self.rms_gate_multiplier = sm_cfg.get("rms_gate_multiplier", 1.3)
+
     def _send_note(self, pitch: float, confidence: float, rms: float):
-        """Send appropriate MIDI to THIC based on pitch and stability."""
         if not self.thic_enabled or self.thic_midi is None:
             return
 
@@ -41,16 +46,27 @@ class StateMachine:
             self._send_note_off()
             return
 
-        # Strong enough signal?
-        if rms < self.min_rms * 1.5 or confidence < 0.35:
+        min_conf = self.low_note_min_conf if midi_note <= 52 else self.normal_min_conf
+
+        if rms < self.min_rms * self.rms_gate_multiplier or confidence < min_conf:
+            self.note_hold_frames = 0
             self._send_note_off()
             return
 
-        # Only send if it's a new stable note
-        if midi_note != self.current_midi_note:
-            self.thic_midi.send_note_on(midi_note)
-            self.current_midi_note = midi_note
-            print(f"🎸 THIC → Note On MIDI {midi_note} (≈{pitch:.1f} Hz)")
+        pitch_diff = abs(midi_note - self.current_midi_note)
+
+        if pitch_diff >= 1 or self.current_midi_note == -1:
+            self.note_hold_frames += 1
+            
+            required_hold = self.half_step_hold_frames if pitch_diff == 1 else self.min_note_hold_frames
+            
+            if self.note_hold_frames >= required_hold:
+                velocity = int(70 + confidence * 50)
+                self.thic_midi.send_note_on(midi_note, velocity=velocity)
+                self.current_midi_note = midi_note
+                print(f"🎸 THIC → MIDI {midi_note} ({pitch:.1f} Hz) diff={pitch_diff} hold={self.note_hold_frames}")
+        else:
+            self.note_hold_frames = max(0, self.note_hold_frames - 1)
 
     def _send_note_off(self):
         if self.current_midi_note != -1 and self.thic_midi:
