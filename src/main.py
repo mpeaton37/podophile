@@ -1,5 +1,7 @@
 import yaml
 import os
+import time
+import sounddevice as sd
 
 from audio_io import AudioIO
 from features import FeatureExtractor
@@ -7,8 +9,7 @@ from recognition import Recognition
 from estimation import Estimation
 from state_machine import StateMachine
 from backing import Backing
-import time
-from logger import setup_logger
+from thic_midi import THICMIDI   # ← new
 
 def load_config():
     config_path = os.environ.get("PODO_CONFIG", "config.yaml")
@@ -16,16 +17,29 @@ def load_config():
         return yaml.safe_load(f)
 
 def main():
-    logger = setup_logger("main")
-    logger.info("Podophile Prototype - Real Audio Mode with Rate Control\n")
+    print("Podophile + THIC MIDI Integration\n")
+    # Find JackTrip input
+    jacktrip_device = None
+    for i, dev in enumerate(sd.query_devices()):
+        if "jacktrip" in dev['name'].lower() or "jackrouter" in dev['name'].lower():
+            jacktrip_device = i
+            print(f"✅ Using JackTrip audio input: {dev['name']}")
+            break
 
     config = load_config()
+    audio_io = AudioIO(config)
+
+    if jacktrip_device is not None:
+        audio_io.device = jacktrip_device   # override
 
     audio_io = AudioIO(config)
+    audio_io.device = 8
+    print(f"🎤 Forcing audio input device: {audio_io.device} (JackTrip)")
     feature_extractor = FeatureExtractor(config)
     recognition = Recognition()
     estimation = Estimation(config)
-    state_machine = StateMachine(config)
+    thic_midi = THICMIDI(**config.get("thic_midi", {}))   # ← new
+    state_machine = StateMachine(config=config, thic_midi=thic_midi)
     backing = Backing(config)
 
     last_process_time = time.time()
@@ -33,31 +47,37 @@ def main():
 
     try:
         audio_io.start()
-        logger.info("Listening... Play your guitar! (Ctrl+C to stop)\n")
+        print("🎸 Listening... Play your guitar! (THIC should react)\n")
 
         while True:
             current_time = time.time()
             elapsed = current_time - last_process_time
 
-            # Only process when enough time has passed for the next audio block
-            if elapsed >= target_block_duration * 0.9:   # 90% of block time
+            if elapsed >= target_block_duration * 0.9:
                 audio_frame = audio_io.read()
                 features = feature_extractor.process(audio_frame)
+                
+                # === QUICK RMS DEBUG ===
+                print(f"RMS: {features.get('rms', 0):.5f} | Pitch: {features.get('pitch', 0):.1f} Hz | Conf: {features.get('pitch_confidence', 0):.3f}")
+                
+                rec_result = recognition.recognize(features)
                 rec_result = recognition.recognize(features)
 
+                # Pass pitch through estimation
                 est_state = estimation.update(features)
-                current_state = state_machine.transition(est_state)
+                est_state['pitch'] = features.get('pitch', 0.0)   # crucial for THIC
 
+                current_state = state_machine.transition(est_state)
                 backing.generate(current_state, est_state)
 
                 last_process_time = current_time
 
-            # Small sleep to prevent 100% CPU
             time.sleep(0.001)
 
     except KeyboardInterrupt:
-        logger.info("\n\nStopping Podophile...")
+        print("\n\nStopping Podophile + THIC...")
     finally:
+        state_machine.close()
         audio_io.stop()
 
 if __name__ == "__main__":

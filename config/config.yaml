@@ -5,8 +5,13 @@ audio_io:
   ring_buffer_size: 32
 
 features:
-  sample_rate: 44100
-  debug: false
+  sample_rate: 48000
+  debug: true
+  yin_fmin: 50.0
+  yin_fmax: 3000.0
+  yin_frame_length: 1024
+  yin_hop_length: 512
+  yin_through_threshold: 0.015 
 
 estimation:
   use_stateest: true
@@ -22,6 +27,20 @@ state_machine:
 
 backing:
   print_interval: 0.5
+
+audio_io:
+  sample_rate: 48000          # ← JackTrip usually runs at 48kHz
+  block_size: 512
+  device: null                # We'll set it explicitly below
+  ring_buffer_size: 32
+
+thic_midi:
+  enabled: true
+  port_name: "rtpmidi:rtpmidi 128:0"   # e.g. "RTP MIDI Session 1" or "THIC Network"
+  channel: 1
+  default_velocity: 95
+  cc1_wet_level: 85
+  send_interval_ms: 60
 
 logging:
   default: INFO

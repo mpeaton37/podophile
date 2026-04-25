@@ -89,6 +89,7 @@ class Estimation:
 
         self.state['rms'] = rms
         self.state['onset_strength'] = onset
+        self.state['pitch'] = features.get('pitch', 0.0)
 
         # Kalman update
         if not self._fallback_mode and self.stateest_instance is not None:

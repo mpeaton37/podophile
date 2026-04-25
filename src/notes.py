@@ -133,5 +133,15 @@ def filename_to_expected_note_and_freq(filename: str) -> tuple[str, float]:
     if parts[0].startswith('G3'): return ('G3', 196.00)
     if parts[0].startswith('B2'): return ('B3', 246.94)
     if parts[0].startswith('E1'): return ('E4', 329.63)
-    
+
+
+
     return ("Unknown", 0.0)
+
+import numpy as np
+
+def freq_to_midi_note(freq: float) -> int:
+    """Convert frequency in Hz to MIDI note number (69 = A4 = 440Hz)."""
+    if freq <= 20.0:
+        return -1
+    return int(round(69 + 12 * np.log2(freq / 440.0)))

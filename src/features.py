@@ -34,17 +34,23 @@ class FeatureExtractor:
         self.frame_count += 1
         frame_id = audio_frame.get('frame_id', self.frame_count)
 
-        # Full clip for dataset test files
+        # === EARLY DEBUG - should always appear ===
         audio = np.array(audio_frame['audio'], dtype=np.float32)
+       # print(f"PROCESS START | frame={self.frame_count} | audio_len={len(audio)} | rms_in_frame={audio_frame.get('rms',0):.4f}")
 
         if len(audio) < 512:
-            self.logger.warning(f"Audio frame {frame_id} too short for feature extraction.")
+            print("WARNING: Audio too short")
             return {'pitch': 0.0, 'pitch_confidence': 0.0, 'rms': 0.0, 'onset_strength': 0.0, 'frame_id': frame_id}
 
         rms = float(np.sqrt(np.mean(audio ** 2)))
         onset_strength = float(np.mean(librosa.onset.onset_strength(y=audio, sr=self.sample_rate)))
 
+        raw_pitch = 0.0
+        pitch_confidence = 0.0
+
         try:
+#            print(f"→ YIN called | audio_len={len(audio)} | rms={rms:.4f} | frame={self.frame_count}")
+
             f0 = librosa.yin(
                 y=audio,
                 fmin=self.yin_fmin,
@@ -56,23 +62,24 @@ class FeatureExtractor:
             )
 
             valid_f0 = f0[(f0 > self.yin_fmin) & (f0 < self.yin_fmax)]
-            raw_pitch = float(np.median(valid_f0)) if len(valid_f0) > 4 else 0.0
-
-            # Simple confidence based on consistency and energy
-            pitch_confidence = 0.0
-            if len(valid_f0) > 5:
+            
+            # More lenient threshold
+            if len(valid_f0) >= 2:        # changed from >3
+                raw_pitch = float(np.median(valid_f0))
                 consistency = 1.0 - np.std(valid_f0) / (np.mean(valid_f0) + 1e-6)
-                energy_factor = min(rms * 12, 1.0)
+                energy_factor = min(rms * 12.0, 1.0)
                 pitch_confidence = float(0.65 * consistency + 0.35 * energy_factor)
+            else:
+                raw_pitch = 0.0
+                pitch_confidence = 0.0
+
+            if self.frame_count % 6 == 0:
+                self.logger.info(f"YIN | pitch={raw_pitch:6.1f} Hz | conf={pitch_confidence:.3f} | rms={rms:.4f}")
 
         except Exception as e:
-            self.logger.error(f"Error in YIN pitch extraction: {e}")
+            print(f"❌ YIN CRASH: {e}")
             raw_pitch = 0.0
             pitch_confidence = 0.0
-
-        if self.debug or self.logger.isEnabledFor(10):  # 10 == DEBUG
-            if self.frame_count % 10 == 0:
-                self.logger.debug(f"[{frame_id}] pitch={raw_pitch:.1f} Hz  rms={rms:.4f}  conf={pitch_confidence:.2f}")
 
         return {
             'pitch': float(raw_pitch),

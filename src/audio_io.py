@@ -17,7 +17,7 @@ class AudioIO:
         if config is None:
             config = load_config()
         audio_cfg = config.get("audio_io", {})
-        self.sample_rate = audio_cfg.get("sample_rate", 44100)
+        self.sample_rate = audio_cfg.get("sample_rate", 48000)
         self.block_size = audio_cfg.get("block_size", 512)
         self.device = audio_cfg.get("device", None)
         self.frame_count = 0
