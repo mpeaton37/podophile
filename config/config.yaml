@@ -6,7 +6,7 @@ audio_io:
 
 features:
   sample_rate: 48000
-  debug: true
+  debug: false 
   yin_fmin: 48.0
   yin_fmax: 3200.0
   yin_frame_length: 1024
@@ -17,7 +17,7 @@ estimation:
   use_stateest: true
   fps: 100.0
   simulate: false
-  debug: true
+  debug: false 
 
 recognition:
   mode: "voting"                    # "voting" (current), "direct", or future modes
@@ -38,6 +38,7 @@ state_machine:
   stability_threshold: 0.55
   min_candidate_frames: 6
   min_rms: 0.008
+  debug: false
 
 backing:
   print_interval: 0.5
@@ -55,6 +56,7 @@ thic_midi:
   default_velocity: 95
   cc1_wet_level: 85
   send_interval_ms: 60
+  bypass_state_machine: true
 
 logging:
   default: INFO

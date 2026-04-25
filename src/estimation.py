@@ -2,6 +2,7 @@ import numpy as np
 from typing import Dict, Any
 import yaml
 import os
+import time
 from logger import setup_logger
 import stateest
 
@@ -19,68 +20,56 @@ def load_config():
 
 class Estimation:
     """
-    Enhanced Estimation with separate Kalman filter for pitch tracking.
-    Includes covariance reset on note changes for better Low E response.
+    3-State Lagged Pitch Kalman with timing diagnostics.
     """
     def __init__(self, config=None):
         self.logger = setup_logger("estimation")
         if config is None:
             config = load_config()
         estimation_cfg = config.get("estimation", {})
-        self.debug = estimation_cfg.get("debug", False)
-        self.use_stateest = estimation_cfg.get("use_stateest", True)
-        self.stateest_instance = None
-        self.pitch_kalman = None
-        self._fallback_mode = False
 
+        self.use_stateest = estimation_cfg.get("use_stateest", True)
+        self.pitch_kalman = None
         self.frame_count = 0
+        self.kalman_time_total = 0.0
+        self.kalman_calls = 0
 
         self.state = {
             'frame_count': 0,
-            'phase_error': 0.0,
-            'tempo': 120.0,
-            'tempo_velocity': 0.0,
+            'pitch': 0.0,
+            'raw_pitch': 0.0,
+            'pitch_reliability': 0.0,
             'confidence': 0.0,
             'stability': 0.0,
-            'covariance': 1.0,
             'rms': 0.0,
             'onset_strength': 0.0,
-            'pitch': 0.0,           # smoothed pitch
-            'raw_pitch': 0.0,
+            'pitch_history': [0.0, 0.0, 0.0],
         }
 
         if self.use_stateest:
-            self._init_kalman_filters()
+            self._init_3state_kalman()
 
-    def _init_kalman_filters(self):
+    def _init_3state_kalman(self):
         try:
-            # Confidence Kalman
-            F = np.array([[1.0, 1.0], [0.0, 1.0]])
-            Q = np.eye(2) * 0.012
-            H = np.array([[1.0, 0.0]])
-            R = np.array([[0.25]])
-            self.stateest_instance = stateest.KalmanFilter(F, Q, H, R, np.zeros((2, 1)))
-            self.stateest_instance.init(np.zeros(2), np.eye(2) * 10.0)
+            F = np.eye(3)
+            Q = np.diag([0.018, 0.006, 0.003])
+            H = np.array([[1.0, 0.0, 0.0]])
+            R = np.array([[0.6]])
 
-            # Pitch Kalman (separate)
-            Fp = np.array([[1.0, 1.0], [0.0, 1.0]])
-            Qp = np.eye(2) * 0.008
-            Hp = np.array([[1.0, 0.0]])
-            self.pitch_kalman = stateest.KalmanFilter(Fp, Qp, Hp, np.array([[0.6]]), np.zeros((2, 1)))
-            self.pitch_kalman.init(np.zeros(2), np.eye(2) * 8.0)
+            self.pitch_kalman = stateest.KalmanFilter(F, Q, H, R, np.zeros((3, 1)))
+            self.pitch_kalman.init(np.zeros(3), np.eye(3) * 8.0)
 
-            self.logger.info("✅ Kalman filters initialized (confidence + pitch)")
-
+            self.logger.info("✅ 3-State Lagged Pitch Kalman initialized")
         except Exception as e:
-            self.logger.warning(f"Kalman init failed: {e}")
-            self._fallback_mode = True
+            self.logger.warning(f"3-State Kalman init failed: {e}")
+            self.pitch_kalman = None
 
     def update(self, features: Dict[str, Any]) -> Dict[str, Any]:
         self.frame_count += 1
         self.state['frame_count'] = self.frame_count
 
         raw_pitch = features.get('pitch', 0.0)
-        pitch_conf = features.get('pitch_confidence', 0.0)
+        y_in_conf = features.get('pitch_confidence', 0.0)
         rms = features.get('rms', 0.0)
         onset = features.get('onset_strength', 0.0)
 
@@ -88,57 +77,57 @@ class Estimation:
         self.state['rms'] = rms
         self.state['onset_strength'] = onset
 
-        # === Pitch Kalman with reset on note change ===
+        kalman_start = time.perf_counter()
+
         if self.pitch_kalman is not None and raw_pitch > 40.0:
-            current_pitch = self.state.get('pitch', 0.0)
+            if onset > 0.28 or abs(raw_pitch - self.state.get('pitch', 0.0)) > 12.0:
+                old1 = self.state.get('pitch', raw_pitch)
+                old2 = self.state['pitch_history'][0]
+                self.pitch_kalman.init(
+                    np.array([raw_pitch, old1, old2]),
+                    np.eye(3) * 14.0
+                )
 
-            # Strong onset or big pitch jump → reset covariance (trust new measurement)
-            if onset > 0.35 or abs(raw_pitch - current_pitch) > 12.0:
-                self.pitch_kalman.init(np.array([raw_pitch, 0.0]), np.eye(2) * 12.0)
+            conf_factor = max(0.15, y_in_conf)
+            R_dynamic = np.array([[0.8 / (conf_factor ** 1.7)]])
+            if raw_pitch < 130:
+                R_dynamic *= 1.35
 
-            z = np.array([raw_pitch])
-            self.pitch_kalman.update(z)
+            self.pitch_kalman.setR(R_dynamic)
+            self.pitch_kalman.update(np.array([raw_pitch]))
 
-            s, _ = self.pitch_kalman.get_prediction_and_variance()
+            s, P = self.pitch_kalman.get_prediction_and_variance()
             self.state['pitch'] = float(s[0])
+            self.state['covariance'] = float(P[0,0])
+            self.state['pitch_history'] = [self.state['pitch'], s[1], s[2]]
+
         else:
             self.state['pitch'] = raw_pitch
+            self.state['covariance'] = 6.0
 
-        # === Existing confidence + stability logic ===
-        if 'conf_history' not in self.state:
-            self.state['conf_history'] = []
-        self.state['conf_history'].append(pitch_conf)
-        if len(self.state['conf_history']) > 20:
-            self.state['conf_history'].pop(0)
+        kalman_time = time.perf_counter() - kalman_start
+        self.kalman_time_total += kalman_time
+        self.kalman_calls += 1
 
-        smoothed = sum(self.state['conf_history']) / len(self.state['conf_history'])
-        self.state['confidence'] = 0.62 * self.state.get('confidence', 0.0) + 0.38 * smoothed
+        # Occasional performance report (~every 2 seconds)
+        if self.frame_count % 100 == 0:
+            avg_time = self.kalman_time_total / self.kalman_calls
+            self.logger.info(f"Kalman perf | avg={avg_time*1000:.2f} ms | last={kalman_time*1000:.2f} ms")
+
+        # Reliability calculation (unchanged)
+        cov = self.state['covariance']
+        reliability = max(0.0, min(1.0, 1.22 - (cov / 6.8)))
+        if raw_pitch < 130:
+            reliability *= 0.84
+        if onset > 0.32:
+            reliability = min(1.0, reliability + 0.18)
+
+        self.state['pitch_reliability'] = float(reliability)
+        self.state['confidence'] = float(y_in_conf)
 
         if onset > 0.22:
-            self.state['stability'] = min(1.0, self.state.get('stability', 0.0) + 0.24)
+            self.state['stability'] = min(1.0, self.state.get('stability', 0.0) + 0.28)
         else:
-            self.state['stability'] = max(0.25, self.state.get('stability', 0.0) - 0.09)
-
-        # Confidence Kalman (unchanged)
-        if not self._fallback_mode and self.stateest_instance is not None:
-            try:
-                z = np.array([pitch_conf])
-                self.stateest_instance.update(z)
-                result = self.stateest_instance.get_prediction_and_variance()
-                if isinstance(result, tuple) and len(result) == 2:
-                    s, P = result
-                    kalman_val = float(np.asarray(s).ravel()[0])
-                    cov_val = float(np.asarray(P).ravel()[0])
-                else:
-                    kalman_val = float(np.asarray(result).ravel()[0])
-                    cov_val = 1.0
-
-                self.state['confidence'] = 0.68 * kalman_val + 0.32 * self.state.get('confidence', 0.0)
-                self.state['covariance'] = cov_val
-            except Exception as e:
-                self.logger.warning(f"Confidence Kalman warning: {e}")
-
-        if self.debug or self.frame_count % 20 == 0:
-            self.logger.debug(f"Est | pitch={self.state['pitch']:.1f} conf={self.state['confidence']:.3f} stab={self.state['stability']:.3f}")
+            self.state['stability'] = max(0.25, self.state.get('stability', 0.0) - 0.12)
 
         return self.state

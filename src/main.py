@@ -38,7 +38,11 @@ def main():
     feature_extractor = FeatureExtractor(config)
     recognition = Recognition()
     estimation = Estimation(config)
-    thic_midi = THICMIDI(**config.get("thic_midi", {}))   # ← new
+    thic_config = config.get("thic_midi", {}).copy()
+    thic_config.pop("bypass_state_machine", None)   # remove key not used by THICMIDI
+
+    thic_midi = THICMIDI(**thic_config)
+    
     state_machine = StateMachine(config=config, thic_midi=thic_midi)
     backing = Backing(config)
 
