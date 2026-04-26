@@ -1,13 +1,14 @@
 import numpy as np
 from typing import Dict, Any
-import yaml
-import os
 import time
 from logger import setup_logger
 import stateest
 
 
 def load_config():
+    """Robust config loader."""
+    import yaml
+    import os
     config_path = os.environ.get("PODO_CONFIG")
     if not config_path or not os.path.exists(config_path):
         config_path = os.path.join(os.path.dirname(__file__), "..", "config", "config.yaml")
@@ -20,20 +21,32 @@ def load_config():
 
 class Estimation:
     """
-    3-State Lagged Pitch Kalman with timing diagnostics.
+    3-State Lagged Pitch Kalman + Phase 2.1:
+    Note Duration Gating, Rolling History Management, and Full Modal Analyzer (7 modes).
     """
+
     def __init__(self, config=None):
         self.logger = setup_logger("estimation")
         if config is None:
             config = load_config()
         estimation_cfg = config.get("estimation", {})
 
+        # === Existing core ===
         self.use_stateest = estimation_cfg.get("use_stateest", True)
         self.pitch_kalman = None
         self.frame_count = 0
         self.kalman_time_total = 0.0
         self.kalman_calls = 0
 
+        # === Phase 2.1 Configuration ===
+        self.min_note_beats = estimation_cfg.get("min_note_beats", 0.25)
+        self.note_history_length = estimation_cfg.get("note_history_length", 16)
+        self.mode_smoothing = estimation_cfg.get("mode_smoothing", 0.85)
+        self.history_decay = estimation_cfg.get("history_decay", 0.92)
+        self.enable_music_tracking = estimation_cfg.get("enable_music_tracking", True)
+        self.default_tempo = estimation_cfg.get("default_tempo", 120.0)
+
+        # === Core State (built dynamically for flexibility) ===
         self.state = {
             'frame_count': 0,
             'pitch': 0.0,
@@ -44,12 +57,34 @@ class Estimation:
             'rms': 0.0,
             'onset_strength': 0.0,
             'pitch_history': [0.0, 0.0, 0.0],
+            # Phase 2.1 additions
+            'chord': 'N.C.',
+            'chord_quality': None,
+            'chord_confidence': 0.0,
+            'mode': 'Ionian',
+            'mode_probs': [1/7]*7,
+            'next_chord_probs': {},
         }
+
+        # === Phase 2.1 History & Tracking ===
+        self.note_history = []                    # list of dicts
+        self.mode_probs = np.full(7, 1.0 / 7)
+        self.modes = ["Ionian", "Dorian", "Phrygian", "Lydian",
+                     "Mixolydian", "Aeolian", "Locrian"]
+        self.key_history = []                     # (tonic_pc, mode_idx)
+
+        self.last_note_change_time = time.time()
+        self.last_pitch = 0.0
+        self.current_tempo = self.default_tempo
+        self._last_frame_time = time.time()
 
         if self.use_stateest:
             self._init_3state_kalman()
 
+        self.logger.info("✅ Estimation initialized with Phase 2.1 (History + Modal)")
+
     def _init_3state_kalman(self):
+        """Original 3-state lagged Kalman - unchanged."""
         try:
             F = np.eye(3)
             Q = np.diag([0.018, 0.006, 0.003])
@@ -58,7 +93,6 @@ class Estimation:
 
             self.pitch_kalman = stateest.KalmanFilter(F, Q, H, R, np.zeros((3, 1)))
             self.pitch_kalman.init(np.zeros(3), np.eye(3) * 8.0)
-
             self.logger.info("✅ 3-State Lagged Pitch Kalman initialized")
         except Exception as e:
             self.logger.warning(f"3-State Kalman init failed: {e}")
@@ -77,16 +111,13 @@ class Estimation:
         self.state['rms'] = rms
         self.state['onset_strength'] = onset
 
+        # === Existing 3-State Pitch Kalman (unchanged) ===
         kalman_start = time.perf_counter()
-
         if self.pitch_kalman is not None and raw_pitch > 40.0:
             if onset > 0.28 or abs(raw_pitch - self.state.get('pitch', 0.0)) > 12.0:
                 old1 = self.state.get('pitch', raw_pitch)
                 old2 = self.state['pitch_history'][0]
-                self.pitch_kalman.init(
-                    np.array([raw_pitch, old1, old2]),
-                    np.eye(3) * 14.0
-                )
+                self.pitch_kalman.init(np.array([raw_pitch, old1, old2]), np.eye(3) * 14.0)
 
             conf_factor = max(0.15, y_in_conf)
             R_dynamic = np.array([[0.8 / (conf_factor ** 1.7)]])
@@ -100,22 +131,34 @@ class Estimation:
             self.state['pitch'] = float(s[0])
             self.state['covariance'] = float(P[0,0])
             self.state['pitch_history'] = [self.state['pitch'], s[1], s[2]]
-
         else:
             self.state['pitch'] = raw_pitch
             self.state['covariance'] = 6.0
 
+        # Kalman performance logging
         kalman_time = time.perf_counter() - kalman_start
         self.kalman_time_total += kalman_time
         self.kalman_calls += 1
-
-        # Occasional performance report (~every 2 seconds)
         if self.frame_count % 100 == 0:
             avg_time = self.kalman_time_total / self.kalman_calls
             self.logger.info(f"Kalman perf | avg={avg_time*1000:.2f} ms | last={kalman_time*1000:.2f} ms")
 
-        # Reliability calculation (unchanged)
-        cov = self.state['covariance']
+        # === Phase 2.1: History + Modal Layer ===
+        if self.enable_music_tracking:
+            self._update_note_history(features)
+            mode_probs = self._update_mode_from_notes()
+            chord_obs = self._estimate_chord_from_history(features)
+
+            # Update main state (backward compatible)
+            self.state['chord'] = chord_obs['chord']
+            self.state['chord_quality'] = chord_obs.get('quality')
+            self.state['chord_confidence'] = chord_obs['confidence']
+            self.state['mode'] = self.modes[np.argmax(mode_probs)]
+            self.state['mode_probs'] = mode_probs.tolist()
+            self.state['next_chord_probs'] = {}  # Phase 2.2 placeholder
+
+        # Reliability & stability (unchanged)
+        cov = self.state.get('covariance', 6.0)
         reliability = max(0.0, min(1.0, 1.22 - (cov / 6.8)))
         if raw_pitch < 130:
             reliability *= 0.84
@@ -131,3 +174,129 @@ class Estimation:
             self.state['stability'] = max(0.25, self.state.get('stability', 0.0) - 0.12)
 
         return self.state
+
+    # ==================== Phase 2.1 Helpers ====================
+
+    def _update_note_history(self, features: Dict[str, Any]):
+        """Detect note changes, apply duration gating, maintain weighted history."""
+        pitch = self.state.get('pitch', 0.0)
+        confidence = features.get('pitch_confidence', 0.5)
+        timestamp = time.time()
+        onset = features.get('onset_strength', 0.0)
+
+        seconds_per_beat = 60.0 / self.current_tempo if self.current_tempo > 0 else 0.5
+
+        pitch_jump = abs(pitch - self.last_pitch)
+        note_changed = (pitch_jump > 12.0) or (onset > 0.28)
+
+        if note_changed and self.last_pitch > 40:
+            duration_sec = timestamp - self.last_note_change_time
+            duration_beats = duration_sec / seconds_per_beat
+
+            if duration_beats >= self.min_note_beats:
+                entry = {
+                    'pitch': self.last_pitch,
+                    'duration_beats': duration_beats,
+                    'confidence': confidence,
+                    'timestamp': self.last_note_change_time,
+                    'weight': duration_beats * confidence
+                }
+                self.note_history.append(entry)
+
+                if len(self.note_history) > self.note_history_length:
+                    self.note_history = self.note_history[-self.note_history_length:]
+
+        self.last_note_change_time = timestamp
+        self.last_pitch = pitch
+
+        # Exponential decay of older entries
+        for entry in self.note_history:
+            entry['weight'] *= self.history_decay
+
+    def _update_mode_from_notes(self) -> np.ndarray:
+        """7-mode analyzer from weighted note history."""
+        if not self.note_history:
+            return self.mode_probs
+
+        pc_hist = np.zeros(12)
+        for entry in self.note_history:
+            midi = int(round(self._freq_to_midi(entry['pitch'])))
+            pc = midi % 12
+            pc_hist[pc] += entry['weight']
+
+        tonic_pc = int(np.argmax(pc_hist))
+
+        mode_templates = [
+            [0, 2, 4, 5, 7, 9, 11],  # Ionian
+            [0, 2, 3, 5, 7, 9, 10],  # Dorian
+            [0, 1, 3, 5, 7, 8, 10],  # Phrygian
+            [0, 2, 4, 6, 7, 9, 11],  # Lydian
+            [0, 2, 4, 5, 7, 9, 10],  # Mixolydian
+            [0, 2, 3, 5, 7, 8, 10],  # Aeolian
+            [0, 1, 3, 5, 6, 8, 10],  # Locrian
+        ]
+
+        mode_scores = np.array([
+            sum(pc_hist[(tonic_pc + deg) % 12] for deg in degrees)
+            for degrees in mode_templates
+        ])
+
+        if np.sum(mode_scores) > 0:
+            mode_probs = mode_scores / np.sum(mode_scores)
+        else:
+            mode_probs = np.full(7, 1.0 / 7)
+
+        # Exponential smoothing
+        self.mode_probs = (self.mode_smoothing * self.mode_probs +
+                          (1 - self.mode_smoothing) * mode_probs)
+        self.mode_probs /= np.sum(self.mode_probs)
+
+        # Update key history
+        best_mode_idx = int(np.argmax(self.mode_probs))
+        self.key_history.append((tonic_pc, best_mode_idx))
+        if len(self.key_history) > self.note_history_length:
+            self.key_history = self.key_history[-self.note_history_length:]
+
+        return self.mode_probs
+
+    def _estimate_chord_from_history(self, features: Dict[str, Any]) -> Dict[str, Any]:
+        """Simple chord estimator from history + current mode."""
+        if not self.note_history:
+            return {'chord': 'N.C.', 'quality': None, 'confidence': 0.0, 'roman_idx': -1}
+
+        pc_hist = np.zeros(12)
+        for entry in self.note_history:
+            midi = int(round(self._freq_to_midi(entry['pitch'])))
+            pc = midi % 12
+            pc_hist[pc] += entry['weight']
+
+        root_pc = int(np.argmax(pc_hist))
+        note_names = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B']
+        chord_name = note_names[root_pc]
+
+        # Diatonic check
+        mode_idx = int(np.argmax(self.mode_probs))
+        mode_templates = [  # same as above
+            [0,2,4,5,7,9,11], [0,2,3,5,7,9,10], [0,1,3,5,7,8,10],
+            [0,2,4,6,7,9,11], [0,2,4,5,7,9,10], [0,2,3,5,7,8,10],
+            [0,1,3,5,6,8,10]
+        ]
+        tonic_pc = self.key_history[-1][0] if self.key_history else root_pc
+        scale = [(tonic_pc + d) % 12 for d in mode_templates[mode_idx]]
+        diatonic = root_pc in scale
+
+        confidence = float(pc_hist[root_pc]) / (np.sum(pc_hist) + 1e-6)
+
+        return {
+            'chord': chord_name,
+            'quality': "major" if diatonic else "other",   # improve in Phase 2.2
+            'confidence': confidence,
+            'roman_idx': scale.index(root_pc) if root_pc in scale else -1
+        }
+
+    @staticmethod
+    def _freq_to_midi(freq: float) -> float:
+        """Convert frequency (Hz) to MIDI note number."""
+        if freq <= 0:
+            return 0.0
+        return 69 + 12 * np.log2(freq / 440.0)
