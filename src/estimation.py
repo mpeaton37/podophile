@@ -45,6 +45,7 @@ class Estimation:
         self.history_decay = estimation_cfg.get("history_decay", 0.92)
         self.enable_music_tracking = estimation_cfg.get("enable_music_tracking", True)
         self.default_tempo = estimation_cfg.get("default_tempo", 120.0)
+        self.debug_logging = estimation_cfg.get("debug_logging", False)
 
         # === Core State (built dynamically for flexibility) ===
         self.state = {
@@ -77,6 +78,12 @@ class Estimation:
         self.last_pitch = 0.0
         self.current_tempo = self.default_tempo
         self._last_frame_time = time.time()
+
+        # For logging state
+        self._last_mode_idx = 0
+        self._last_mode_probs = self.mode_probs.copy()
+        self._last_chord = None
+        self._last_chord_conf = 0.0
 
         if self.use_stateest:
             self._init_3state_kalman()
@@ -157,6 +164,13 @@ class Estimation:
             self.state['mode_probs'] = mode_probs.tolist()
             self.state['next_chord_probs'] = {}  # Phase 2.2 placeholder
 
+            # === Debug/Info Logging for Phase 2.1 ===
+            if self.debug_logging:
+                self._log_note_history_debug(features)
+                self._log_mode_debug(mode_probs)
+                self._log_chord_debug(chord_obs)
+                self._log_key_history_debug()
+
         # Reliability & stability (unchanged)
         cov = self.state.get('covariance', 6.0)
         reliability = max(0.0, min(1.0, 1.22 - (cov / 6.8)))
@@ -189,6 +203,9 @@ class Estimation:
         pitch_jump = abs(pitch - self.last_pitch)
         note_changed = (pitch_jump > 12.0) or (onset > 0.28)
 
+        accepted = False
+        duration_beats = 0.0
+
         if note_changed and self.last_pitch > 40:
             duration_sec = timestamp - self.last_note_change_time
             duration_beats = duration_sec / seconds_per_beat
@@ -202,9 +219,27 @@ class Estimation:
                     'weight': duration_beats * confidence
                 }
                 self.note_history.append(entry)
+                accepted = True
 
                 if len(self.note_history) > self.note_history_length:
                     self.note_history = self.note_history[-self.note_history_length:]
+
+        # Logging for note change detection and history
+        if self.debug_logging:
+            if note_changed:
+                msg = (
+                    f"Note change detected: pitch={self.last_pitch:.2f}Hz, "
+                    f"jump={pitch_jump:.2f}Hz, duration_beats={duration_beats:.2f}, "
+                    f"accepted={'yes' if accepted else 'no'}"
+                )
+                self.logger.debug(msg)
+            if accepted:
+                entry = self.note_history[-1]
+                self.logger.debug(
+                    f"Added note to history: pitch={entry['pitch']:.2f}Hz, "
+                    f"duration={entry['duration_beats']:.2f}b, "
+                    f"weight={entry['weight']:.2f}, conf={entry['confidence']:.2f}"
+                )
 
         self.last_note_change_time = timestamp
         self.last_pitch = pitch
@@ -294,9 +329,61 @@ class Estimation:
             'roman_idx': scale.index(root_pc) if root_pc in scale else -1
         }
 
+    # ==================== Logging Helpers ====================
+
+    def _log_note_history_debug(self, features: Dict[str, Any]):
+        # Already handled in _update_note_history for per-note events
+        pass
+
+    def _log_mode_debug(self, mode_probs):
+        # Log every 8 frames or on mode change
+        mode_idx = int(np.argmax(mode_probs))
+        top2 = np.argsort(mode_probs)[::-1][:2]
+        changed = (mode_idx != self._last_mode_idx) or (not np.allclose(mode_probs, self._last_mode_probs, atol=0.05))
+        if self.frame_count % 8 == 0 or changed:
+            msg = (
+                f"Mode detection: {self.modes[top2[0]]} ({mode_probs[top2[0]]:.2f}), "
+                f"{self.modes[top2[1]]} ({mode_probs[top2[1]]:.2f})"
+            )
+            if changed:
+                self.logger.info(msg)
+            else:
+                self.logger.debug(msg)
+            self._last_mode_idx = mode_idx
+            self._last_mode_probs = mode_probs.copy()
+
+    def _log_chord_debug(self, chord_obs):
+        # Log only if confidence > 0.3 or chord changed
+        chord = chord_obs['chord']
+        quality = chord_obs.get('quality')
+        conf = chord_obs.get('confidence', 0.0)
+        changed = (chord != self._last_chord) or (abs(conf - self._last_chord_conf) > 0.15)
+        if conf > 0.3 or changed:
+            msg = f"Chord estimation: {chord} ({quality}), conf={conf:.2f}"
+            if changed:
+                self.logger.info(msg)
+            else:
+                self.logger.debug(msg)
+            self._last_chord = chord
+            self._last_chord_conf = conf
+
+    def _log_key_history_debug(self):
+        # Occasionally print a summary of key history
+        if self.frame_count % 24 == 0 and self.key_history:
+            tonic_pc, mode_idx = self.key_history[-1]
+            note_names = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B']
+            msg = f"Key history: tonic={note_names[tonic_pc]}, mode={self.modes[mode_idx]}"
+            self.logger.debug(msg)
+
     @staticmethod
     def _freq_to_midi(freq: float) -> float:
         """Convert frequency (Hz) to MIDI note number."""
         if freq <= 0:
             return 0.0
         return 69 + 12 * np.log2(freq / 440.0)
+
+    # === TODO: Phase 2.2 ===
+    # - Integrate Kalman for mode/chord
+    # - Markov/transition prediction for next_chord_probs
+    # - Real-time tempo estimation
+
