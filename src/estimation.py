@@ -119,34 +119,48 @@ class Estimation:
         self.state['onset_strength'] = onset
 
         # === Existing 3-State Pitch Kalman (unchanged) ===
+                # === Kalman Filter Update - Clean & Reliable ===
         kalman_start = time.perf_counter()
+
+        filtered_pitch = raw_pitch  # default fallback
+
         if self.pitch_kalman is not None and raw_pitch > 40.0:
-            if onset > 0.28 or abs(raw_pitch - self.state.get('pitch', 0.0)) > 12.0:
-                old1 = self.state.get('pitch', raw_pitch)
-                old2 = self.state['pitch_history'][0]
-                self.pitch_kalman.init(np.array([raw_pitch, old1, old2]), np.eye(3) * 14.0)
+            
+            # Strong onset or big pitch jump → reset filter (new note)
+            if (onset > 0.28 or 
+                abs(raw_pitch - self.state.get('pitch', 0.0)) > 18.0):
+                
+                prev_pitch = self.state.get('pitch', raw_pitch)
+                prev2 = self.state['pitch_history'][0] if self.state.get('pitch_history') else prev_pitch
+                
+                self.pitch_kalman.init(
+                    np.array([raw_pitch, prev_pitch, prev2]), 
+                    np.eye(3) * 12.0
+                )
 
-            conf_factor = max(0.15, y_in_conf)
-            R_dynamic = np.array([[0.8 / (conf_factor ** 1.7)]])
-            if raw_pitch < 130:
-                R_dynamic *= 1.35
+            # Confidence-gated update
+            if y_in_conf > 0.32:                    # tunable threshold
+                self.pitch_kalman.update(np.array([raw_pitch]))
+                s, P = self.pitch_kalman.get_prediction_and_variance()
+                
+                filtered_pitch = float(s[0])
+                self.state['covariance'] = float(P[0, 0])
+                self.state['pitch_history'] = [filtered_pitch, float(s[1]), float(s[2])]
+            else:
+                # Low confidence: still use previous filtered state if available
+                filtered_pitch = self.state.get('pitch', raw_pitch)
+                self.state['covariance'] = 8.0
 
-            self.pitch_kalman.setR(R_dynamic)
-            self.pitch_kalman.update(np.array([raw_pitch]))
-
-            s, P = self.pitch_kalman.get_prediction_and_variance()
-            self.state['pitch'] = float(s[0])
-            self.state['covariance'] = float(P[0,0])
-            self.state['pitch_history'] = [self.state['pitch'], s[1], s[2]]
-        else:
-            self.state['pitch'] = raw_pitch
-            self.state['covariance'] = 6.0
+        # Always publish the best available pitch estimate
+        self.state['pitch'] = filtered_pitch
+        self.state['raw_pitch'] = raw_pitch
 
         # Kalman performance logging
         kalman_time = time.perf_counter() - kalman_start
         self.kalman_time_total += kalman_time
         self.kalman_calls += 1
-        if self.frame_count % 100 == 0:
+
+        if self.frame_count % 100 == 0 and self.kalman_calls > 0:
             avg_time = self.kalman_time_total / self.kalman_calls
             self.logger.info(f"Kalman perf | avg={avg_time*1000:.2f} ms | last={kalman_time*1000:.2f} ms")
 
@@ -201,7 +215,7 @@ class Estimation:
         seconds_per_beat = 60.0 / self.current_tempo if self.current_tempo > 0 else 0.5
 
         pitch_jump = abs(pitch - self.last_pitch)
-        note_changed = (pitch_jump > 12.0) or (onset > 0.28)
+        note_changed = (pitch_jump > 8.0) or (onset > 0.22)
 
         accepted = False
         duration_beats = 0.0

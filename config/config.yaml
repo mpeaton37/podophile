@@ -14,16 +14,16 @@ features:
   yin_through_threshold: 0.018 
 
 estimation:
+  enable_music_tracking: true
+  debug_logging: true           # Keep on for now
+  min_note_beats: 0.12          # Lower = more notes accepted
+  note_history_length: 24
+  history_decay: 0.89
+  mode_smoothing: 0.78          # More responsive to changes
+  default_tempo: 120.0
   use_stateest: true
   fps: 100.0
   simulate: false
-  debug: false 
-  min_note_beats: 0.25
-  note_history_length: 16
-  mode_smoothing: 0.85
-  history_decay: 0.92
-  enable_phase2_1: true
-  default_tempo: 120.0
 
 recognition:
   mode: "voting"                    # "voting" (current), "direct", or future modes
