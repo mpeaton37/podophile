@@ -10,12 +10,17 @@ def load_logging_config():
         config = yaml.safe_load(f)
     return config.get("logging", {})
 
-def setup_logger(name, default_level="INFO"):
+def setup_logger(name, log_level=None):
     logging_config = load_logging_config()
-    level_name = logging_config.get(name, logging_config.get("default", default_level))
-    level = getattr(logging, level_name.upper(), logging.INFO)
+    if log_level:
+        level = log_level
+    else:
+        level_name = logging_config.get(name, logging_config.get("default", "INFO"))
+        level = getattr(logging, level_name.upper(), logging.INFO)
+    
     logger = logging.getLogger(name)
     logger.setLevel(level)
+   
     if not logger.handlers:
         ch = logging.StreamHandler()
         ch.setLevel(level)
